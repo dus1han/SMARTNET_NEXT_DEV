@@ -137,7 +137,7 @@ public sealed class InvoicesController : ControllerBase
         // is taken in one ordered query over it rather than by reading both sets whole and merging in
         // memory. That is what makes paging correct here: a merge cannot be paged without reading
         // everything it merges.
-        var query = _legacy.InvoiceHs.Where(h => h.Company != null && accessibleText.Contains(h.Company));
+        var query = _legacy.InvoiceHs.Where(h => h.Company != null && accessibleText.Contains(h.Company) && h.DeletedAt == null);
 
         // Customer names live in another table (and another context), so a name search resolves to
         // codes and ids first. The master is 223 rows; this is cheaper than it looks and keeps the

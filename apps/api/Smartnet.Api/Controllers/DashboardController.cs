@@ -90,7 +90,7 @@ public sealed class DashboardController : ControllerBase
 
         var invoices = scopeIds.Count > 0
             ? await _legacy.InvoiceHs
-                .Where(h => scopeIds.Contains(h.Company!))
+                .Where(h => scopeIds.Contains(h.Company!) && h.DeletedAt == null)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false)
             : [];
@@ -141,7 +141,7 @@ public sealed class DashboardController : ControllerBase
         }
 
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scopeIds.Contains(h.Company!))
+            .Where(h => scopeIds.Contains(h.Company!) && h.DeletedAt == null)
             // invoice_h has 42 columns; the analytics read eight of them. Loading whole rows moved
             // 532 KB per dashboard against 103 KB for these — the rest is quotation references, terms,
             // remarks and VAT working that nothing here looks at.
@@ -281,7 +281,7 @@ public sealed class DashboardController : ControllerBase
         }
 
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scopeIds.Contains(h.Company!))
+            .Where(h => scopeIds.Contains(h.Company!) && h.DeletedAt == null)
             // invoice_h has 42 columns; the analytics read eight of them. Loading whole rows moved
             // 532 KB per dashboard against 103 KB for these — the rest is quotation references, terms,
             // remarks and VAT working that nothing here looks at.
@@ -353,7 +353,7 @@ public sealed class DashboardController : ControllerBase
         }
 
         var invoices = await _legacy.InvoiceHs
-            .Where(h => h.Customer == code && scopeIds.Contains(h.Company!))
+            .Where(h => h.Customer == code && scopeIds.Contains(h.Company!) && h.DeletedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

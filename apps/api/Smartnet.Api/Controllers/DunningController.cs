@@ -135,7 +135,7 @@ public sealed class DunningController : ControllerBase
         // Recompute each customer's outstanding here — never trust a client figure for a financial
         // email — summing only the positive balances, as the outstanding report does.
         var balances = await _legacy.InvoiceHs
-            .Where(h => h.Company == companyText && codes.Contains(h.Customer!))
+            .Where(h => h.Company == companyText && codes.Contains(h.Customer!) && h.DeletedAt == null)
             .Select(h => new { h.Customer, h.Balance })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

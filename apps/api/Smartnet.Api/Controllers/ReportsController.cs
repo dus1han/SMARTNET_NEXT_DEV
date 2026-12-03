@@ -655,7 +655,7 @@ public sealed class ReportsController : ControllerBase
         if (scope.Count > 0 && codes.Count > 0)
         {
             var invoices = await _legacy.InvoiceHs
-                .Where(h => scope.Contains(h.Company!) && codes.Contains(h.Customer!))
+                .Where(h => scope.Contains(h.Company!) && codes.Contains(h.Customer!) && h.DeletedAt == null)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
@@ -902,10 +902,10 @@ public sealed class ReportsController : ControllerBase
             return new DataExceptionsResponse(0, 0, 0, 0, 0, 0, 0, 0, 0, []);
         }
 
-        // No soft-delete filter: invoice_h holds only live rows (deletes move to del_invoice_h), exactly as
-        // the sales/outstanding reports read it.
+        // Voided invoices are skipped: the legacy app moved deletes to del_invoice_h, but this app soft-deletes
+        // in place (deleted_at), so every invoice_h reader has to filter them out itself.
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scope.Contains(h.Company!))
+            .Where(h => scope.Contains(h.Company!) && h.DeletedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -1014,7 +1014,7 @@ public sealed class ReportsController : ControllerBase
         // all of them) in SQL; the date window is applied in memory by the same ISO string comparison
         // the legacy SQL used, so a blank/malformed date is handled rather than throwing.
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scope.Contains(h.Company!))
+            .Where(h => scope.Contains(h.Company!) && h.DeletedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -1061,7 +1061,7 @@ public sealed class ReportsController : ControllerBase
         }
 
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scope.Contains(h.Company!))
+            .Where(h => scope.Contains(h.Company!) && h.DeletedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -1113,7 +1113,7 @@ public sealed class ReportsController : ControllerBase
         }
 
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scope.Contains(h.Company!))
+            .Where(h => scope.Contains(h.Company!) && h.DeletedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -1248,7 +1248,7 @@ public sealed class ReportsController : ControllerBase
         // as-of date. Today (the default) is the live figure; a past date rolls each invoice back to what it
         // owed then, by adding back the payments recorded after it and dropping invoices issued after it.
         var invoices = await _legacy.InvoiceHs
-            .Where(h => scope.Contains(h.Company!))
+            .Where(h => scope.Contains(h.Company!) && h.DeletedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
