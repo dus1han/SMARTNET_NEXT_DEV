@@ -142,10 +142,10 @@ function Indicator({ draft }: { draft: DraftAutosave }) {
       <span className="flex items-center gap-2 text-warning-text">
         <TriangleAlert className="size-4 shrink-0" aria-hidden />
         <span>
-          A colleague has edited this draft, so it has stopped saving here and cannot be raised from
-          this page — otherwise you would both raise it and the customer would get two documents. Your
-          work is still on screen: copy anything you need, then reload the draft to carry on from their
-          version.
+          This draft was saved somewhere else — in another tab or by a colleague — so it has stopped
+          saving here and cannot be raised from this page, or the customer could get two documents.
+          Your work is still on screen: copy anything you need, then reload the draft to carry on from
+          the latest version.
         </span>
       </span>
     );

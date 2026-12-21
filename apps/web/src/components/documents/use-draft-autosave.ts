@@ -382,6 +382,12 @@ export function useDraftResume<T>(version: number, apply: (state: T) => void): D
     // A draft is resumed once, at mount. Refetching it — on a window focus, say — would hand back a
     // payload the user has since typed past.
     staleTime: Infinity,
+    // ...but only while this screen is open. Kept in the cache after it closes, reopening the same draft
+    // within the next five minutes resumed it at the row version it had when it was FIRST opened — every
+    // autosave since had moved the row on — so the first save was refused as a conflict, and the user was
+    // told a colleague had edited a draft nobody else had touched. Dropped on unmount, every opening
+    // fetches the version as it stands now.
+    gcTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
   });
