@@ -20,10 +20,12 @@ import {
   Download,
   Inbox,
   Search,
+  X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Button, Input, Skeleton, toast } from "@/components/ui";
+import { ColumnFilterButton, type ColumnFilter } from "./column-filter";
 import { downloadExcel } from "./export";
 
 /**
@@ -121,6 +123,16 @@ export interface DataTableProps<T> {
    * *something* visible — the header shows the arrow — and the user can still click to re-sort.
    */
   defaultSort?: { id: string; desc?: boolean };
+
+  /**
+   * Per-column filters, keyed by column id. Each puts a funnel in that column's header; every active one
+   * shows as a chip above the table, and they all apply together. The screen owns the state and the
+   * fetching — the table only draws them.
+   */
+  columnFilters?: Record<string, ColumnFilter>;
+
+  /** Clears every column filter at once — the "Clear filters" action. */
+  onClearFilters?: () => void;
 }
 
 export function DataTable<T>({
@@ -138,6 +150,8 @@ export function DataTable<T>({
   pageSize = 25,
   server,
   defaultSort,
+  columnFilters,
+  onClearFilters,
 }: DataTableProps<T>) {
   const router = useRouter();
   const opensRow = onRowClick !== undefined || rowHref !== undefined;
@@ -218,6 +232,12 @@ export function DataTable<T>({
   const goPrevious = () => (server ? server.onPageChange(server.page - 1) : table.previousPage());
   const goNext = () => (server ? server.onPageChange(server.page + 1) : table.nextPage());
 
+  const activeFilters = Object.entries(columnFilters ?? {}).filter(([, f]) => f.active);
+  const headerLabel = (id: string) => {
+    const header = columns.find((c) => c.id === id)?.header;
+    return typeof header === "string" ? header : id;
+  };
+
   return (
     <div className="space-y-3">
       {(searchable || exportUrl || actions) && (
@@ -271,6 +291,33 @@ export function DataTable<T>({
         </div>
       )}
 
+      {activeFilters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {activeFilters.map(([id, f]) => (
+            <span
+              key={id}
+              className="inline-flex items-center gap-1 rounded-full border border-subtle bg-surface-sunken py-1 pl-3 pr-1 text-xs text-text"
+            >
+              {f.summary ?? headerLabel(id)}
+              <button
+                type="button"
+                onClick={f.onClear}
+                aria-label={`Remove the ${headerLabel(id)} filter`}
+                className="grid size-5 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-text"
+              >
+                <X className="size-3" aria-hidden />
+              </button>
+            </span>
+          ))}
+
+          {onClearFilters && activeFilters.length > 1 && (
+            <Button variant="ghost" size="sm" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-lg border border-subtle bg-surface">
         {/* The table scrolls sideways rather than the page. A page that scrolls horizontally on a
             laptop because one column is wide is how a grid becomes unusable. */}
@@ -282,6 +329,7 @@ export function DataTable<T>({
                   {group.headers.map((header) => {
                     const sortable = header.column.getCanSort();
                     const sorted = header.column.getIsSorted();
+                    const filter = columnFilters?.[header.column.id];
 
                     return (
                       <th
@@ -298,20 +346,24 @@ export function DataTable<T>({
                         // meta.align (money right, quantity centred, everything else left).
                         className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-muted"
                       >
-                        {sortable ? (
-                          <button
-                            type="button"
-                            onClick={header.column.getToggleSortingHandler()}
-                            className="inline-flex items-center gap-1 transition-colors duration-150 hover:text-text"
-                          >
-                            {flexRender(header.column.columnDef.header, header.getContext())}
+                        <span className="inline-flex items-center gap-1">
+                          {sortable ? (
+                            <button
+                              type="button"
+                              onClick={header.column.getToggleSortingHandler()}
+                              className="inline-flex items-center gap-1 transition-colors duration-150 hover:text-text"
+                            >
+                              {flexRender(header.column.columnDef.header, header.getContext())}
 
-                            {sorted === "asc" && <ArrowUp className="size-3" aria-hidden />}
-                            {sorted === "desc" && <ArrowDown className="size-3" aria-hidden />}
-                          </button>
-                        ) : (
-                          flexRender(header.column.columnDef.header, header.getContext())
-                        )}
+                              {sorted === "asc" && <ArrowUp className="size-3" aria-hidden />}
+                              {sorted === "desc" && <ArrowDown className="size-3" aria-hidden />}
+                            </button>
+                          ) : (
+                            flexRender(header.column.columnDef.header, header.getContext())
+                          )}
+
+                          {filter && <ColumnFilterButton label={headerLabel(header.column.id)} filter={filter} />}
+                        </span>
                       </th>
                     );
                   })}
@@ -363,6 +415,15 @@ export function DataTable<T>({
                 <Button variant="ghost" size="sm" onClick={() => setQuery("")}>
                   Clear the search
                 </Button>
+              </>
+            ) : activeFilters.length > 0 ? (
+              <>
+                <p className="text-sm font-medium text-text">Nothing matches these filters</p>
+                {onClearFilters && (
+                  <Button variant="ghost" size="sm" onClick={onClearFilters}>
+                    Clear filters
+                  </Button>
+                )}
               </>
             ) : (
               <>

@@ -42,6 +42,7 @@ public sealed class InvoicesController : ControllerBase
     private readonly IAuditWriter _audit;
     private readonly DocumentMailer _mailer;
     private readonly IDraftDocumentRenderer _draftPdf;
+    private readonly TimeProvider _time;
 
     public InvoicesController(
         IInvoiceCreator creator,
@@ -56,7 +57,8 @@ public sealed class InvoicesController : ControllerBase
         IInvoiceRenderer invoicePdf,
         IAuditWriter audit,
         DocumentMailer mailer,
-        IDraftDocumentRenderer draftPdf)
+        IDraftDocumentRenderer draftPdf,
+        TimeProvider time)
     {
         _creator = creator;
         _editor = editor;
@@ -71,6 +73,7 @@ public sealed class InvoicesController : ControllerBase
         _audit = audit;
         _mailer = mailer;
         _draftPdf = draftPdf;
+        _time = time;
     }
 
     /// <summary>
@@ -128,6 +131,7 @@ public sealed class InvoicesController : ControllerBase
     [RequirePermission(Permissions.SearchInvoice)]
     public async Task<ActionResult<PagedResult<InvoiceSummary>>> List(
         [FromQuery] PageRequest paging,
+        [FromQuery] InvoiceListFilter filter,
         CancellationToken cancellationToken)
     {
         var accessible = _company.Accessible.ToList();
@@ -155,6 +159,8 @@ public sealed class InvoicesController : ControllerBase
                 || (h.Pono != null && EF.Functions.Like(h.Pono, pattern))
                 || (h.Customer != null && matchedCodes.Contains(h.Customer)));
         }
+
+        query = await ApplyFilterAsync(query, filter, cancellationToken).ConfigureAwait(false);
 
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
@@ -218,6 +224,146 @@ public sealed class InvoicesController : ControllerBase
             suspended.GetValueOrDefault(h.Id))).ToList();
 
         return Ok(new PagedResult<InvoiceSummary>(rows, total, paging.SafePage, paging.SafePageSize));
+    }
+
+    /// <summary>
+    /// Narrows the list by its column filters — all of them together, each one's values as alternatives.
+    /// </summary>
+    /// <remarks>
+    /// Date, customer, type and origin are plain columns and filter in SQL. Status and total do not: a
+    /// legacy invoice's figures are varchar, and a new invoice's outstanding lives in the ledger rather
+    /// than on the row. So those two are worked out here for the rows the other filters left — the same
+    /// way the list computes what it shows, so a row filtered as "Paid" is one the list shows as Paid —
+    /// and the survivors' ids go back into the query, which still counts and pages in SQL.
+    /// </remarks>
+    private async Task<IQueryable<Infrastructure.Entities.InvoiceH>> ApplyFilterAsync(
+        IQueryable<Infrastructure.Entities.InvoiceH> query,
+        InvoiceListFilter filter,
+        CancellationToken cancellationToken)
+    {
+        // indate is ISO yyyy-MM-dd text, so comparing it as text is comparing dates (see the ordering below).
+        // string.Compare is translated to a SQL comparison, never run in .NET, so the culture rule is moot.
+#pragma warning disable CA1309
+        if (filter.DateFrom is { } from)
+        {
+            var fromText = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            query = query.Where(h => string.Compare(h.Indate, fromText) >= 0);
+        }
+
+        if (filter.DateTo is { } to)
+        {
+            var toText = to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            query = query.Where(h => string.Compare(h.Indate, toText) <= 0);
+        }
+#pragma warning restore CA1309
+
+        if (filter.Customer is { Length: > 0 } customerArray)
+        {
+            // A list, not the array: on an array C# 14 binds Contains to the span overload, which EF cannot evaluate.
+            var customers = customerArray.ToList();
+            query = query.Where(h => h.Customer != null && customers.Contains(h.Customer));
+        }
+
+        if (filter.Type is { Length: > 0 } typeArray)
+        {
+            var types = typeArray.ToList();
+            query = query.Where(h => h.Invtype != null && types.Contains(h.Invtype));
+        }
+
+        if (string.Equals(filter.Origin, "new", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(h => h.DataOrigin == "new");
+        }
+        else if (string.Equals(filter.Origin, "legacy", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(h => h.DataOrigin == null || h.DataOrigin != "new");
+        }
+
+        if (!filter.NeedsFigures)
+        {
+            return query;
+        }
+
+        var candidates = await query
+            .Select(h => new { h.Id, h.DataOrigin, h.Totamount, h.Balance, h.Indate })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var statuses = filter.Statuses;
+
+        // A new invoice's outstanding is its ledger sum; a legacy one carries the old balance column.
+        var newIds = candidates.Where(c => c.DataOrigin == "new").Select(c => c.Id).ToList();
+        var ledger = statuses.Count == 0 || newIds.Count == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.ReceivablesLedger
+                .Where(e => e.InvoiceId != null && newIds.Contains(e.InvoiceId.Value))
+                .GroupBy(e => e.InvoiceId!.Value)
+                .Select(g => new { InvoiceId = g.Key, Balance = g.Sum(e => e.Amount) })
+                .ToDictionaryAsync(x => x.InvoiceId, x => x.Balance, cancellationToken)
+                .ConfigureAwait(false);
+
+        // Settled only because the money went to the suspended account reads Suspended, not Paid.
+        var suspended = statuses.Count == 0
+            ? []
+            : (await _db.SuspendedReceivables
+                .Where(x => x.Status == SuspendedReceivableStatus.Suspended)
+                .Select(x => x.InvoiceId)
+                .Distinct()
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToHashSet();
+
+        var today = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
+
+        var matched = candidates
+            .Where(c =>
+            {
+                var total = LegacyValue.Money(c.Totamount);
+                if ((filter.MinTotal is { } min && total < min) || (filter.MaxTotal is { } max && total > max))
+                {
+                    return false;
+                }
+
+                if (statuses.Count == 0)
+                {
+                    return true;
+                }
+
+                var outstanding = c.DataOrigin == "new" ? ledger.GetValueOrDefault(c.Id) : LegacyValue.Money(c.Balance);
+                var settled = outstanding <= 0m;
+                var isSuspended = settled && suspended.Contains(c.Id);
+                var age = LegacyValue.Date(c.Indate) is { } d ? today.DayNumber - d.DayNumber : 0;
+
+                return (statuses.Contains("paid") && settled && !isSuspended)
+                    || (statuses.Contains("suspended") && isSuspended)
+                    || (statuses.Contains("unpaid") && !settled)
+                    || (statuses.Contains("overdue30") && !settled && age > 30)
+                    || (statuses.Contains("overdue60") && !settled && age > 60)
+                    || (statuses.Contains("overdue90") && !settled && age > 90);
+            })
+            .Select(c => c.Id)
+            .ToList();
+
+        return query.Where(h => matched.Contains(h.Id));
+    }
+
+    /// <summary>The invoice types in use on the invoices the caller may see — the options for the Type filter.</summary>
+    [HttpGet("types")]
+    [RequirePermission(Permissions.SearchInvoice)]
+    public async Task<ActionResult<IReadOnlyList<string>>> Types(CancellationToken cancellationToken)
+    {
+        var accessibleText = PageRequest.AsText(_company.Accessible).ToList();
+
+        var types = await _legacy.InvoiceHs
+            .Where(h => h.Company != null && accessibleText.Contains(h.Company) && h.DeletedAt == null
+                && h.Invtype != null && h.Invtype != "")
+            .Select(h => h.Invtype!)
+            .Distinct()
+            .OrderBy(t => t)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return Ok(types);
     }
 
     /// <summary>

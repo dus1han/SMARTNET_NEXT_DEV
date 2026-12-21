@@ -19,13 +19,30 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError } from "@/lib/api";
-import { getInvoiceLines, getInvoices, type InvoiceSummary } from "@/lib/invoices";
+import { listCustomers } from "@/lib/customers";
+import {
+  getInvoiceLines,
+  getInvoiceTypes,
+  getInvoices,
+  INVOICE_STATUSES,
+  NO_INVOICE_FILTERS,
+  type InvoiceFilters,
+  type InvoiceStatusFilter,
+  type InvoiceSummary,
+} from "@/lib/invoices";
 import { daysDueLabel } from "@/lib/period";
 import { FIRST_PAGE } from "@/lib/paging";
 import { DRAFT_INVOICE } from "@/lib/drafts";
 import { PageHeader } from "@/components/shell/app-shell";
 import { Plus } from "lucide-react";
-import { DataTable, type ColumnDef } from "@/components/data-table";
+import {
+  CheckListEditor,
+  DataTable,
+  DateRangeEditor,
+  NumberRangeEditor,
+  type ColumnDef,
+  type ColumnFilter,
+} from "@/components/data-table";
 import { DocumentViewFilter, DraftsPanel, type DocumentView } from "@/components/documents/drafts-panel";
 import { LinesPanel } from "@/components/documents/lines-panel";
 import { formatMoney, formatReportDate } from "@/components/reports";
@@ -36,10 +53,17 @@ export default function InvoicesPage() {
   const [page, setPage] = useState(FIRST_PAGE);
   const [search, setSearch] = useState("");
   const [view, setView] = useState<DocumentView>("issued");
+  const [filters, setFilters] = useState<InvoiceFilters>(NO_INVOICE_FILTERS);
+
+  // Any filter change starts again at page 1 — the page you were on rarely exists in the new result.
+  const filter = (change: Partial<InvoiceFilters>) => {
+    setFilters((current) => ({ ...current, ...change }));
+    setPage(FIRST_PAGE);
+  };
 
   const invoices = useQuery({
-    queryKey: ["invoices", page, search],
-    queryFn: () => getInvoices({ page, search }),
+    queryKey: ["invoices", page, search, filters],
+    queryFn: () => getInvoices({ page, search, filters }),
     // Keeps the current page on screen while the next one loads, so paging does not blink through
     // an empty table.
     placeholderData: keepPreviousData,
@@ -102,6 +126,8 @@ export default function InvoicesPage() {
             }}
             searchPlaceholder="Search by number, PO number or customer…"
             defaultSort={{ id: "date", desc: true }}
+            columnFilters={columnFilters(filters, filter)}
+            onClearFilters={() => filter(NO_INVOICE_FILTERS)}
             actions={
               <Button size="sm" onClick={() => router.push("/invoices/new")}>
                 <Plus />
@@ -198,3 +224,125 @@ const columns: ColumnDef<InvoiceSummary, unknown>[] = [
     },
   },
 ];
+
+/**
+ * The column filters. Every one that is set narrows the list on the server, together with the others
+ * and with the search box; the ticks inside one filter are alternatives.
+ */
+function columnFilters(
+  f: InvoiceFilters,
+  set: (change: Partial<InvoiceFilters>) => void,
+): Record<string, ColumnFilter> {
+  const range = (low?: string, high?: string) =>
+    low && high ? `${low} – ${high}` : low ? `from ${low}` : `up to ${high}`;
+  const list = (values: string[]) => (values.length <= 2 ? values.join(", ") : `${values[0]} + ${values.length - 1} more`);
+
+  return {
+    date: {
+      active: Boolean(f.dateFrom || f.dateTo),
+      summary: `Date: ${range(f.dateFrom && formatReportDate(f.dateFrom), f.dateTo && formatReportDate(f.dateTo))}`,
+      render: (close) => (
+        <DateRangeEditor
+          from={f.dateFrom}
+          to={f.dateTo}
+          onApply={(dateFrom, dateTo) => set({ dateFrom, dateTo })}
+          close={close}
+        />
+      ),
+      onClear: () => set({ dateFrom: undefined, dateTo: undefined }),
+    },
+    number: {
+      active: f.origin !== undefined,
+      summary: f.origin === "new" ? "Raised in this app" : "Legacy only",
+      render: () => (
+        <CheckListEditor
+          options={[
+            { value: "new", label: "Raised in this app" },
+            { value: "legacy", label: "Legacy (old system)" },
+          ]}
+          selected={f.origin ? [f.origin] : []}
+          // One or the other; ticking the second replaces the first, and both would be no filter at all.
+          onChange={(values) => set({ origin: values.at(-1) as InvoiceFilters["origin"] })}
+        />
+      ),
+      onClear: () => set({ origin: undefined }),
+    },
+    customer: {
+      active: f.customers.length > 0,
+      summary: `Customer: ${list(f.customers.map((c) => c.name))}`,
+      render: () => <CustomerFilter selected={f.customers} onChange={(customers) => set({ customers })} />,
+      onClear: () => set({ customers: [] }),
+    },
+    type: {
+      active: f.types.length > 0,
+      summary: `Type: ${list(f.types)}`,
+      render: () => <TypeFilter selected={f.types} onChange={(types) => set({ types })} />,
+      onClear: () => set({ types: [] }),
+    },
+    total: {
+      active: f.minTotal != null || f.maxTotal != null,
+      summary: `Total: ${range(
+        f.minTotal != null ? formatMoney(f.minTotal) : undefined,
+        f.maxTotal != null ? formatMoney(f.maxTotal) : undefined,
+      )}`,
+      render: (close) => (
+        <NumberRangeEditor
+          min={f.minTotal}
+          max={f.maxTotal}
+          onApply={(minTotal, maxTotal) => set({ minTotal, maxTotal })}
+          close={close}
+        />
+      ),
+      onClear: () => set({ minTotal: undefined, maxTotal: undefined }),
+    },
+    outstanding: {
+      active: f.statuses.length > 0,
+      summary: `Status: ${list(f.statuses.map((s) => INVOICE_STATUSES.find((o) => o.value === s)?.label ?? s))}`,
+      render: () => (
+        <CheckListEditor<InvoiceStatusFilter>
+          options={[...INVOICE_STATUSES]}
+          selected={f.statuses}
+          onChange={(statuses) => set({ statuses })}
+        />
+      ),
+      onClear: () => set({ statuses: [] }),
+    },
+  };
+}
+
+/** Customers to tick, loaded when the filter is first opened rather than with every visit to the list. */
+function CustomerFilter({
+  selected,
+  onChange,
+}: {
+  selected: InvoiceFilters["customers"];
+  onChange: (customers: InvoiceFilters["customers"]) => void;
+}) {
+  const customers = useQuery({ queryKey: ["customers"], queryFn: listCustomers, staleTime: 5 * 60_000 });
+  const names = new Map((customers.data ?? []).map((c) => [c.code, c.name]));
+  for (const c of selected) names.set(c.code, c.name);
+
+  return (
+    <CheckListEditor
+      searchable
+      loading={customers.isPending}
+      options={[...names].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))}
+      selected={selected.map((c) => c.code)}
+      onChange={(codes) => onChange(codes.map((code) => ({ code, name: names.get(code) ?? code })))}
+    />
+  );
+}
+
+/** The invoice types actually in use, from the server. */
+function TypeFilter({ selected, onChange }: { selected: string[]; onChange: (types: string[]) => void }) {
+  const types = useQuery({ queryKey: ["invoice-types"], queryFn: getInvoiceTypes, staleTime: 5 * 60_000 });
+
+  return (
+    <CheckListEditor
+      loading={types.isPending}
+      options={(types.data ?? []).map((t) => ({ value: t, label: t }))}
+      selected={selected}
+      onChange={onChange}
+    />
+  );
+}
