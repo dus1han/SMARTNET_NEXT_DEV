@@ -170,10 +170,11 @@ export const saveSeries = (
   reason: string,
   companyId: number,
   expectedRowVersion: number,
+  yearlyFrom: number | null,
 ) =>
   api<void>(`/api/settings/numbering/${id}`, {
     method: "PUT",
-    body: { prefix, padding, expectedRowVersion },
+    body: { prefix, padding, expectedRowVersion, yearlyFrom },
     reason,
     companyId,
   });

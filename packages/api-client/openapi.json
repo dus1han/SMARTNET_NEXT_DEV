@@ -14264,6 +14264,11 @@
           "rowVersion": {
             "type": "integer",
             "format": "int32"
+          },
+          "yearlyFrom": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -18535,6 +18540,11 @@
             "format": "int32"
           },
           "expectedRowVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "yearlyFrom": {
             "type": "integer",
             "format": "int32",
             "nullable": true

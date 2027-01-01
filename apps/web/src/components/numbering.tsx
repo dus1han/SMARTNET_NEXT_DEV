@@ -44,7 +44,7 @@ export function Numbering({ companyId, onError, onDone }: {
       <h2 className="font-medium">Document numbering</h2>
       <p className="mt-1 text-xs text-muted">
         The prefix is yours to change. The counter is not editable — it continues from the last
-        number the old system issued.
+        number issued, unless you choose to restart it each year.
       </p>
 
       <div className="mt-4 space-y-4">
@@ -52,8 +52,8 @@ export function Numbering({ companyId, onError, onDone }: {
           <SeriesRow
             key={s.id}
             series={s}
-            onSave={(prefix, padding, why) =>
-              saveSeries(s.id, prefix, padding, why, companyId, s.rowVersion)
+            onSave={(prefix, padding, yearlyFrom, why) =>
+              saveSeries(s.id, prefix, padding, why, companyId, s.rowVersion, yearlyFrom)
                 .then(() => {
                   onDone(`${s.docType} numbering saved.`);
                   void refresh();
@@ -153,14 +153,21 @@ export function Numbering({ companyId, onError, onDone }: {
 
 function SeriesRow({ series, onSave }: {
   series: DocumentSeries;
-  onSave: (prefix: string, padding: number, reason: string) => void;
+  onSave: (prefix: string, padding: number, yearlyFrom: number | null, reason: string) => void;
 }) {
   const [prefix, setPrefix] = useState(series.prefix);
   const [padding, setPadding] = useState(series.padding);
+  const [yearlyFrom, setYearlyFrom] = useState<number | null>(series.yearlyFrom ?? null);
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<{ now: string; nextMonth: string } | null>(null);
 
   const reasonOk = reason.trim().length >= MINIMUM_REASON_LENGTH;
+
+  // Without the year in the prefix, next year's 0001 is this year's 0001. The server refuses it too.
+  const yearMissing = yearlyFrom !== null && !/\{YY(YY)?\}/.test(prefix);
+
+  // Switching the restart on means the next document is number 1, not the running counter's next.
+  const previewFrom = yearlyFrom !== null && series.yearlyFrom == null ? 1 : series.nextNumber;
 
   return (
     <div className="rounded-lg border border-subtle p-4">
@@ -199,6 +206,31 @@ function SeriesRow({ series, onSave }: {
         ))}
       </p>
 
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={yearlyFrom !== null}
+          onChange={(e) => {
+            setYearlyFrom(e.target.checked ? (series.yearlyFrom ?? new Date().getFullYear()) : null);
+            // 0001, not 1 — but only when no width has been chosen already.
+            if (e.target.checked && padding === 0) setPadding(4);
+            setPreview(null);
+          }}
+        />
+        Restart at 1 every year
+        {yearlyFrom !== null && (
+          <span className="text-muted">
+            — documents dated {yearlyFrom} onwards; earlier dates continue the old sequence
+          </span>
+        )}
+      </label>
+      {yearMissing && (
+        <p className="mt-1 text-xs text-warning-text">
+          Add <code>{"{YY}"}</code> or <code>{"{YYYY}"}</code> to the prefix, or next year would repeat
+          this year&apos;s numbers.
+        </p>
+      )}
+
       <div className="mt-3">
         <Input
           label="Reason for this change"
@@ -211,14 +243,14 @@ function SeriesRow({ series, onSave }: {
         <button
           type="button"
           onClick={() =>
-            previewNumber(prefix, series.nextNumber, padding).then(setPreview).catch(() => {})
+            previewNumber(prefix, previewFrom, padding).then(setPreview).catch(() => {})
           }
           className="rounded-lg border border-black/15 px-3 py-1.5 text-sm dark:border-white/20"
         >
           Preview
         </button>
 
-        <Button size="sm" disabled={!reasonOk} onClick={() => onSave(prefix, padding, reason)}>Save</Button>
+        <Button size="sm" disabled={!reasonOk || yearMissing} onClick={() => onSave(prefix, padding, yearlyFrom, reason)}>Save</Button>
 
         {/* Both months are shown, so a prefix that rolls over — and one that silently does not —
             are equally visible before anyone commits to it. */}

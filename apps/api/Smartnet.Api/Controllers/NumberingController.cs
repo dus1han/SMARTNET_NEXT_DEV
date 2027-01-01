@@ -47,23 +47,35 @@ public sealed class NumberingController : ControllerBase
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        var ids = series.Select(s => s.Id).ToList();
+
+        var thisYear = await _db.DocumentSeriesYears
+            .Where(y => ids.Contains(y.SeriesId) && y.Year == today.Year)
+            .ToDictionaryAsync(y => y.SeriesId, y => y.NextNumber, cancellationToken)
+            .ConfigureAwait(false);
+
+        // A yearly series with no row yet has issued nothing this year, so its next number is 1.
+        long Next(DocumentSeries s) =>
+            s.IsYearlyOn(today) ? thisYear.GetValueOrDefault(s.Id, 1) : s.NextNumber;
+
         return Ok(series
             .Select(s => new DocumentSeriesDto(
                 s.Id,
                 s.DocType,
                 s.Prefix,
-                s.NextNumber,
+                Next(s),
                 s.Padding,
 
                 // What the next document will actually be called. This is the number that matters
                 // to whoever is reading this screen, and it is far more use than the template.
-                Example: s.Format(s.NextNumber, today),
-                RowVersion: s.RowVersion))
+                Example: s.Format(Next(s), today),
+                RowVersion: s.RowVersion,
+                YearlyFrom: s.YearlyFrom))
             .ToList());
     }
 
     /// <summary>
-    /// Changes the prefix or the padding — never the next number.
+    /// Changes the prefix, the padding or the yearly restart — never the next number.
     /// </summary>
     /// <remarks>
     /// The counter is deliberately not editable here. Typing a number into a settings form is how
@@ -96,6 +108,18 @@ public sealed class NumberingController : ControllerBase
             return stale;
         }
 
+        // A year already over has its documents numbered and filed; restarting it would number any
+        // late entry from 1 alongside them. An unchanged value is fine — it was valid when it was set.
+        if (request.YearlyFrom is { } from
+            && from != series.YearlyFrom
+            && (from < _time.GetUtcNow().Year || from > 9999))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Yearly numbering can only start from this year or a later one.");
+        }
+
+        series.YearlyFrom = request.YearlyFrom;
         series.Prefix = request.Prefix;
         series.Padding = request.Padding;
 

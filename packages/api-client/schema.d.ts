@@ -9702,6 +9702,8 @@ export interface components {
             example: string;
             /** Format: int32 */
             rowVersion: number;
+            /** Format: int32 */
+            yearlyFrom?: number | null;
         };
         DocumentSummary: {
             /** Format: int64 */
@@ -11015,6 +11017,8 @@ export interface components {
             padding: number;
             /** Format: int32 */
             expectedRowVersion?: number | null;
+            /** Format: int32 */
+            yearlyFrom?: number | null;
         };
         SaveDraftRequest: {
             docType: string;

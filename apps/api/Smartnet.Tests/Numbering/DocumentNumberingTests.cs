@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Smartnet.Api.Contracts;
 using Smartnet.Domain.Settings;
 using Smartnet.Infrastructure.Numbering;
 using Smartnet.Tests.Auditing;
@@ -101,6 +102,80 @@ public sealed class DocumentNumberingTests
         number.Should().Be("26JUN_SNIN_1571");
 
         await transaction.CommitAsync();
+    }
+
+    [Fact]
+    public async Task A_yearly_series_restarts_at_one_each_year_and_late_documents_keep_their_own_sequence()
+    {
+        await using var db = _fixture.CreateContext(new FakeChangeContext());
+        var series = await GivenSeries(db, "{YY}{MON}_SNIN_", next: 1801);
+        series.YearlyFrom = 2027;
+        series.Padding = 4;
+        await db.SaveChangesAsync();
+
+        var allocator = new DocumentNumberAllocator(db);
+        var issued = new List<string>();
+
+        foreach (var date in new DateOnly[]
+        {
+            new(2026, 12, 31), new(2027, 1, 1),
+            new(2026, 12, 30), // entered late: the old sequence, not the new one
+            new(2027, 2, 1),
+            new(2028, 1, 3),
+            new(2027, 12, 31), // late again, across a boundary between two yearly years
+        })
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            issued.Add(await allocator.AllocateAsync(series.CompanyId, series.DocType, date));
+            await transaction.CommitAsync();
+        }
+
+        issued.Should().Equal(
+            "26DEC_SNIN_1801", "27JAN_SNIN_0001",
+            "26DEC_SNIN_1802",
+            "27FEB_SNIN_0002",
+            "28JAN_SNIN_0001",
+            "27DEC_SNIN_0003");
+    }
+
+    [Fact]
+    public async Task Concurrent_documents_in_a_yearly_series_never_share_a_number()
+    {
+        await using var setup = _fixture.CreateContext(new FakeChangeContext());
+        var series = await GivenSeries(setup, "{YY}{MON}_C_", next: 50);
+        series.YearlyFrom = 2027;
+        await setup.SaveChangesAsync();
+
+        var issued = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await using var db = _fixture.CreateContext(new FakeChangeContext());
+            await using var transaction = await db.Database.BeginTransactionAsync();
+
+            // Opens the snapshot before queueing for the lock, as a real save does by reading the
+            // company and customer first. This is what makes a plain SELECT of the counter go stale.
+            await db.DocumentSeriesYears.AsNoTracking().CountAsync();
+
+            var number = await new DocumentNumberAllocator(db)
+                .AllocateAsync(series.CompanyId, series.DocType, new DateOnly(2027, 1, 1));
+            await transaction.CommitAsync();
+            return number;
+        }));
+
+        issued.Should().BeEquivalentTo(Enumerable.Range(1, 8).Select(n => $"27JAN_C_{n}"));
+    }
+
+    [Theory]
+    [InlineData("STI-", false)]
+    [InlineData("{MON}_SNIN_", false)]
+    [InlineData("{YY}{MON}_SNIN_", true)]
+    [InlineData("INV-{YYYY}-", true)]
+    public void Restarting_each_year_needs_the_year_in_the_prefix(string prefix, bool allowed)
+    {
+        var validator = new SaveDocumentSeriesRequestValidator();
+
+        validator.Validate(new SaveDocumentSeriesRequest(prefix, 4, 0, YearlyFrom: 2027))
+            .IsValid.Should().Be(allowed);
+        validator.Validate(new SaveDocumentSeriesRequest(prefix, 4, 0)).IsValid.Should().BeTrue();
     }
 
     [Fact]

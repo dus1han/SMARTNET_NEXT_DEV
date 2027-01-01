@@ -58,11 +58,52 @@ public sealed class DocumentNumberAllocator : IDocumentNumberAllocator
                 + "rather than restarting at 1.");
         }
 
-        var number = series.NextNumber;
-        series.NextNumber++;
+        long number;
+
+        if (series.IsYearlyOn(documentDate))
+        {
+            var year = await YearCounterAsync(series.Id, documentDate.Year, cancellationToken)
+                .ConfigureAwait(false);
+
+            number = year.NextNumber++;
+        }
+        else
+        {
+            number = series.NextNumber++;
+        }
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return series.Format(number, documentDate);
+    }
+
+    /// <summary>
+    /// The counter for one year, created at 1 by that year's first document. Call only while holding the
+    /// series row's lock: that is what stops two first-of-the-year documents both creating it.
+    /// </summary>
+    private async Task<DocumentSeriesYear> YearCounterAsync(
+        long seriesId,
+        int year,
+        CancellationToken cancellationToken)
+    {
+        // FOR UPDATE here too, though the series row is already locked. Under REPEATABLE READ a plain
+        // SELECT reads the transaction's snapshot, which may predate the save we just queued behind —
+        // and would hand out the number it took.
+        var counter = await _db.DocumentSeriesYears
+            .FromSql($"""
+                SELECT * FROM document_series_years
+                WHERE series_id = {seriesId} AND year = {year}
+                FOR UPDATE
+                """)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (counter is null)
+        {
+            counter = new DocumentSeriesYear { SeriesId = seriesId, Year = year };
+            _db.DocumentSeriesYears.Add(counter);
+        }
+
+        return counter;
     }
 }

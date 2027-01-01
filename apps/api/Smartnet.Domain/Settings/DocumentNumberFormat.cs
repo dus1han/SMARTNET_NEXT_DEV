@@ -16,7 +16,8 @@ namespace Smartnet.Domain.Settings;
 /// <c>STI-</c> — is simply a template that does not change, which is how a literal prefix falls
 /// out of the same mechanism rather than needing its own.</para>
 ///
-/// <para><b>The counter is independent of the prefix and never resets.</b> That is what the data
+/// <para><b>The counter is independent of the prefix and, by default, never resets</b> (a series can
+/// opt in to restarting each year — <see cref="DocumentSeries.YearlyFrom"/>). That is what the data
 /// does: SNI-1556 was followed by 26JUL_SNIN_1562, straight through the rename. A number therefore
 /// still identifies one document on its own, which is worth keeping.</para>
 /// </remarks>
@@ -66,6 +67,11 @@ public static class DocumentNumberFormat
 
     public static bool HasTokens(string? prefix) =>
         prefix is not null && Tokens.Any(t => prefix.Contains(t, StringComparison.Ordinal));
+
+    /// <summary>Whether the prefix tells one year from another — required before a counter may restart.</summary>
+    public static bool HasYearToken(string? prefix) =>
+        prefix is not null
+        && (prefix.Contains(Year2, StringComparison.Ordinal) || prefix.Contains(Year4, StringComparison.Ordinal));
 
     /// <summary>
     /// Turns an observed literal prefix back into a template, where the literal plainly contains

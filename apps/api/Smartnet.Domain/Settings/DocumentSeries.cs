@@ -74,6 +74,21 @@ public class DocumentSeries : IAuditable
     /// </summary>
     public int Padding { get; set; }
 
+    /// <summary>
+    /// The first year whose documents are numbered from 1 again; every later year restarts too.
+    /// Null — the default — means the counter never resets.
+    /// </summary>
+    /// <remarks>
+    /// Judged on the <b>document's</b> date. A December 2026 invoice entered in January 2027 belongs to
+    /// the old sequence, so it still draws from <see cref="NextNumber"/>; each year from this one on has
+    /// its own <see cref="DocumentSeriesYear"/>. Requires a year token in <see cref="Prefix"/>: without
+    /// one, number 1 of 2028 would be the same string as number 1 of 2027.
+    /// </remarks>
+    public int? YearlyFrom { get; set; }
+
+    /// <summary>Whether a document dated <paramref name="on"/> is numbered within its own year.</summary>
+    public bool IsYearlyOn(DateOnly on) => YearlyFrom is { } from && on.Year >= from;
+
     public long? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public long? UpdatedBy { get; set; }
@@ -91,6 +106,22 @@ public class DocumentSeries : IAuditable
     /// </param>
     public string Format(long number, DateOnly on) =>
         DocumentNumberFormat.Render(Prefix, number, Padding, on);
+}
+
+/// <summary>
+/// The counter for one calendar year of a series that restarts yearly.
+/// </summary>
+/// <remarks>
+/// A row per year rather than one counter that is set back to 1, because years overlap in practice:
+/// December's invoices are still being entered in January, and each must continue its own sequence.
+/// </remarks>
+public class DocumentSeriesYear
+{
+    public long SeriesId { get; set; }
+
+    public int Year { get; set; }
+
+    public long NextNumber { get; set; } = 1;
 }
 
 /// <summary>

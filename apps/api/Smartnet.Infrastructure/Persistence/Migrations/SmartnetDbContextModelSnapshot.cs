@@ -4473,12 +4473,35 @@ namespace Smartnet.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("updated_by");
 
+                    b.Property<int?>("YearlyFrom")
+                        .HasColumnType("int")
+                        .HasColumnName("yearly_from");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CompanyId", "DocType")
                         .IsUnique();
 
                     b.ToTable("document_series", (string)null);
+                });
+
+            modelBuilder.Entity("Smartnet.Domain.Settings.DocumentSeriesYear", b =>
+                {
+                    b.Property<long>("SeriesId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("series_id");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.Property<long>("NextNumber")
+                        .HasColumnType("bigint")
+                        .HasColumnName("next_number");
+
+                    b.HasKey("SeriesId", "Year");
+
+                    b.ToTable("document_series_years", (string)null);
                 });
 
             modelBuilder.Entity("Smartnet.Domain.Settings.EmailLogEntry", b =>
@@ -5342,6 +5365,15 @@ namespace Smartnet.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Smartnet.Domain.Settings.DocumentSeriesYear", b =>
+                {
+                    b.HasOne("Smartnet.Domain.Settings.DocumentSeries", null)
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

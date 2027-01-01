@@ -56,6 +56,7 @@ public class SmartnetDbContext : DbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     public DbSet<DocumentSeries> DocumentSeries => Set<DocumentSeries>();
+    public DbSet<DocumentSeriesYear> DocumentSeriesYears => Set<DocumentSeriesYear>();
 
     public DbSet<TaxRate> TaxRates => Set<TaxRate>();
 

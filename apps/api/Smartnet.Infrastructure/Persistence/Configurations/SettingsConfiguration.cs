@@ -89,12 +89,28 @@ public class DocumentSeriesConfiguration : IEntityTypeConfiguration<DocumentSeri
         builder.Property(s => s.Prefix).HasColumnName("prefix").HasMaxLength(32);
         builder.Property(s => s.NextNumber).HasColumnName("next_number");
         builder.Property(s => s.Padding).HasColumnName("padding");
+        builder.Property(s => s.YearlyFrom).HasColumnName("yearly_from");
 
         // One series per document type per company — the constraint that makes
         // "SELECT … FOR UPDATE" on a single row a correct allocator in Phase 5.
         builder.HasIndex(s => new { s.CompanyId, s.DocType }).IsUnique();
 
         Audit.Map(builder);
+    }
+}
+
+public class DocumentSeriesYearConfiguration : IEntityTypeConfiguration<DocumentSeriesYear>
+{
+    public void Configure(EntityTypeBuilder<DocumentSeriesYear> builder)
+    {
+        builder.ToTable("document_series_years");
+
+        builder.HasKey(y => new { y.SeriesId, y.Year });
+        builder.Property(y => y.SeriesId).HasColumnName("series_id").ValueGeneratedNever();
+        builder.Property(y => y.Year).HasColumnName("year").ValueGeneratedNever();
+        builder.Property(y => y.NextNumber).HasColumnName("next_number");
+
+        builder.HasOne<DocumentSeries>().WithMany().HasForeignKey(y => y.SeriesId);
     }
 }
 

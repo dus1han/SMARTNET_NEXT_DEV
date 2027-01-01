@@ -242,7 +242,9 @@ public sealed record DocumentSeriesDto(
     int Padding,
     string Example,
     // Echoed back on save so a concurrent edit is refused.
-    int RowVersion = 0);
+    int RowVersion = 0,
+    // First year numbered from 1 again; null when the counter never resets.
+    int? YearlyFrom = null);
 
 /// <remarks>
 /// There is no NextNumber here, deliberately. Typing a counter into a settings form is how somebody
@@ -253,10 +255,14 @@ public sealed record DocumentSeriesDto(
 /// The version the edit started from. Required, and refused when stale — a numbering series is the one
 /// setting where a lost edit reissues numbers that are already printed on documents.
 /// </param>
+/// <param name="YearlyFrom">
+/// Restart at 1 every year, starting with documents dated in this year. Null: never restart.
+/// </param>
 public sealed record SaveDocumentSeriesRequest(
     string Prefix,
     int Padding,
-    int? ExpectedRowVersion = null);
+    int? ExpectedRowVersion = null,
+    int? YearlyFrom = null);
 
 public sealed record PreviewNumberRequest(string Prefix, long NextNumber, int Padding);
 
@@ -275,5 +281,12 @@ public sealed class SaveDocumentSeriesRequestValidator : AbstractValidator<SaveD
 
         // Padding beyond the width of a real number just pads. Zero is the legacy behaviour.
         RuleFor(r => r.Padding).InclusiveBetween(0, 12);
+
+        // Without the year in it, the first number of next year is the first number of this year.
+        RuleFor(r => r.Prefix)
+            .Must(DocumentNumberFormat.HasYearToken)
+            .When(r => r.YearlyFrom is not null)
+            .WithMessage("To restart numbering each year, the prefix must contain {{YY}} or {{YYYY}}. "
+                + "Otherwise next year would repeat this year's numbers.");
     }
 }
