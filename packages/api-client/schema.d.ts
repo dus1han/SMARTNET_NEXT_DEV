@@ -652,6 +652,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cheques/{id}/realize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RealizeChequeRequest"];
+                    "text/json": components["schemas"]["RealizeChequeRequest"];
+                    "application/*+json": components["schemas"]["RealizeChequeRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cheques/{id}/undo-realize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    expectedRowVersion?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cheques/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    expectedRowVersion?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/credit-notes/{id}/pdf": {
         parameters: {
             query?: never;
@@ -5954,6 +6069,7 @@ export interface paths {
                     from?: string;
                     to?: string;
                     company?: string;
+                    status?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5995,6 +6111,7 @@ export interface paths {
                     from?: string;
                     to?: string;
                     company?: string;
+                    status?: string;
                 };
                 header?: never;
                 path?: never;
@@ -8887,6 +9004,9 @@ export interface components {
             printCount: number;
             /** Format: date-time */
             lastPrintedAt?: string | null;
+            status: string;
+            /** Format: date */
+            realizedOn?: string | null;
         };
         ChequeDueSoonRow: {
             /** Format: int64 */
@@ -8901,6 +9021,12 @@ export interface components {
         ChequeReportResponse: {
             /** Format: double */
             total: number;
+            /** Format: double */
+            realizedTotal: number;
+            /** Format: double */
+            futureTotal: number;
+            /** Format: double */
+            dueTotal: number;
             /** Format: int32 */
             count: number;
             /** Format: int32 */
@@ -8924,6 +9050,9 @@ export interface components {
             createdAt?: string | null;
             printedAt?: string | null;
             hasDataIssue: boolean;
+            status: string;
+            /** Format: date */
+            realizedOn?: string | null;
         };
         ChequeSummary: {
             /** Format: int64 */
@@ -8944,6 +9073,9 @@ export interface components {
             printCount: number;
             /** Format: date-time */
             lastPrintedAt?: string | null;
+            status: string;
+            /** Format: date */
+            realizedOn?: string | null;
         };
         ChequesDueSoon: {
             /** Format: date */
@@ -10846,6 +10978,12 @@ export interface components {
             page: number;
             /** Format: int32 */
             pageSize: number;
+        };
+        RealizeChequeRequest: {
+            /** Format: date */
+            realizedOn: string;
+            /** Format: int32 */
+            expectedRowVersion: number;
         };
         ReceiptAllocationLine: {
             /** Format: int64 */

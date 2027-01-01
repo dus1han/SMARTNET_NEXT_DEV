@@ -14,10 +14,12 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Printer, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, CornerDownLeft, Printer, Trash2, Undo2 } from "lucide-react";
 import { ApiError } from "@/lib/api";
-import { getCheque, voidCheque } from "@/lib/cheques";
+import { getCheque, realizeCheque, returnCheque, undoRealizeCheque, voidCheque } from "@/lib/cheques";
 import { me } from "@/lib/auth";
+import { today } from "@/lib/period";
+import { ChequeStatusBadge } from "@/components/cheque-status";
 import { PageHeader } from "@/components/shell/app-shell";
 import { History } from "@/components/history/history";
 import { PrintPreview } from "@/components/print-preview";
@@ -37,7 +39,14 @@ export default function ChequeViewPage() {
   });
   const user = useQuery({ queryKey: ["me"], queryFn: me });
 
-  const [voiding, setVoiding] = useState(false);
+  const [dialog, setDialog] = useState<"realize" | keyof typeof actions | null>(null);
+
+  function done(message: string) {
+    setDialog(null);
+    toast.success(message);
+    // A return voids a payment and reopens its bill, so what the other screens hold is out of date too.
+    void queryClient.invalidateQueries();
+  }
 
   // A cheque raised from the new-cheque form arrives with ?print=1, so the overlay comes up ready to
   // print without the user having to go looking for it.
@@ -66,6 +75,7 @@ export default function ChequeViewPage() {
             title={data ? `Cheque · ${formatMoney(data.amount)}` : "Cheque"}
             description={data ? `${data.payTo} · ${data.chequeDate ? formatReportDate(data.chequeDate) : "—"}` : undefined}
           />
+          {data && <ChequeStatusBadge status={data.status} />}
           {isLegacy && <Badge tone="neutral">Legacy</Badge>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -79,8 +89,26 @@ export default function ChequeViewPage() {
               Print
             </Button>
           )}
+          {canModify && data.status === "Issued" && (
+            <Button onClick={() => setDialog("realize")}>
+              <Check />
+              Realized
+            </Button>
+          )}
+          {canModify && data.status === "Realized" && (
+            <Button variant="secondary" onClick={() => setDialog("undo")}>
+              <Undo2 />
+              Undo realized
+            </Button>
+          )}
+          {canModify && (data.status === "Issued" || data.status === "Realized") && (
+            <Button variant="secondary" onClick={() => setDialog("return")}>
+              <CornerDownLeft />
+              Returned
+            </Button>
+          )}
           {canModify && (
-            <Button variant="secondary" onClick={() => setVoiding(true)}>
+            <Button variant="secondary" onClick={() => setDialog("void")}>
               <Trash2 />
               Void
             </Button>
@@ -103,6 +131,9 @@ export default function ChequeViewPage() {
             <Detail label="Amount" value={formatMoney(data.amount)} />
             <Detail label="Cheque date" value={data.chequeDate ? formatReportDate(data.chequeDate) : "—"} />
             <Detail label="Due date" value={data.dueDate ? formatReportDate(data.dueDate) : "—"} />
+            {data.status === "Realized" && (
+              <Detail label="Realized on" value={data.realizedOn ? formatReportDate(data.realizedOn) : "Date not recorded"} />
+            )}
             <Detail
               label="Printed"
               value={data.printCount === 0 ? "Not printed" : `${data.printCount} time${data.printCount === 1 ? "" : "s"}`}
@@ -120,17 +151,27 @@ export default function ChequeViewPage() {
             <History entityType="Cheque" entityId={chequeId} />
           </Card>
 
-          <VoidDialog
-            open={voiding}
-            onOpenChange={setVoiding}
-            onVoided={() => {
-              void queryClient.invalidateQueries({ queryKey: ["cheque", chequeId] });
-              void queryClient.invalidateQueries({ queryKey: ["cheques"] });
-              toast.success("Cheque voided.");
-              router.push("/cheques");
-            }}
-            voidCheque={(reason) => voidCheque(chequeId, data.rowVersion, reason)}
-          />
+          {dialog === "realize" && (
+            <RealizeDialog
+              dueDate={data.dueDate ?? null}
+              onClose={() => setDialog(null)}
+              chequeId={chequeId}
+              rowVersion={data.rowVersion}
+              onDone={() => done("Cheque marked realized.")}
+            />
+          )}
+          {dialog && dialog !== "realize" && (
+            <ReasonDialog
+              action={dialog}
+              onClose={() => setDialog(null)}
+              chequeId={chequeId}
+              rowVersion={data.rowVersion}
+              onDone={() => {
+                done(actions[dialog].done);
+                if (dialog === "void") router.push("/cheques");
+              }}
+            />
+          )}
 
           <PrintPreview
             open={printing}
@@ -151,40 +192,55 @@ export default function ChequeViewPage() {
   );
 }
 
-function VoidDialog({ open, onOpenChange, onVoided, voidCheque: voidIt }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onVoided: () => void;
-  voidCheque: (reason: string) => Promise<unknown>;
+/** What can be done to a cheque that needs a reason on the audit trail. */
+const actions = {
+  return: {
+    title: "Mark cheque returned",
+    description: "The bank returned it, or it was stopped. The payment it made is voided, so the bill is owed again.",
+    confirm: "Mark returned",
+    placeholder: "Why was this cheque returned?",
+    done: "Cheque marked returned.",
+    run: returnCheque,
+  },
+  undo: {
+    title: "Undo realized",
+    description: "Puts the cheque back to not realized, and the money back to where it was before.",
+    confirm: "Undo realized",
+    placeholder: "Why was it marked realized?",
+    done: "Cheque is not realized again.",
+    run: undoRealizeCheque,
+  },
+  void: {
+    title: "Void cheque",
+    description: "Soft-deleted and audited — its history is kept (the legacy delete removed the row).",
+    confirm: "Void",
+    placeholder: "Why is this cheque being voided?",
+    done: "Cheque voided.",
+    run: voidCheque,
+  },
+};
+
+function ReasonDialog({ action, onClose, chequeId, rowVersion, onDone }: {
+  action: keyof typeof actions;
+  onClose: () => void;
+  chequeId: number;
+  rowVersion: number;
+  onDone: () => void;
 }) {
   const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-
-  async function submit() {
-    setSubmitting(true);
-    setError(null);
-    try {
-      await voidIt(reason);
-      onOpenChange(false);
-      onVoided();
-    } catch (e) {
-      setError(e as ApiError);
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const { submit, submitting, error } = useSubmit(() => actions[action].run(chequeId, rowVersion, reason), onDone);
+  const { title, description, confirm, placeholder } = actions[action];
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Void cheque"
-      description="Soft-deleted and audited — its history is kept (the legacy delete removed the row)."
+      open
+      onOpenChange={onClose}
+      title={title}
+      description={description}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
-          <Button onClick={submit} pending={submitting} disabled={reason.trim().length < 10}>Void</Button>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button onClick={submit} pending={submitting} disabled={reason.trim().length < 10}>{confirm}</Button>
         </>
       }
     >
@@ -195,11 +251,69 @@ function VoidDialog({ open, onOpenChange, onVoided, voidCheque: voidIt }: {
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           hint="At least 10 characters — recorded on the audit trail."
-          placeholder="Why is this cheque being voided?"
+          placeholder={placeholder}
         />
       </div>
     </Dialog>
   );
+}
+
+function RealizeDialog({ dueDate, onClose, chequeId, rowVersion, onDone }: {
+  dueDate: string | null;
+  onClose: () => void;
+  chequeId: number;
+  rowVersion: number;
+  onDone: () => void;
+}) {
+  // Usually the due date; a cheque is not paid before it, but the date on the statement is what counts.
+  const [date, setDate] = useState(dueDate && dueDate <= today() ? dueDate : today());
+  const { submit, submitting, error } = useSubmit(() => realizeCheque(chequeId, rowVersion, date), onDone);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={onClose}
+      title="Mark cheque realized"
+      description="The bank has paid this cheque."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button onClick={submit} pending={submitting} disabled={!date}>Mark realized</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error && <ErrorBanner message={error.message} correlationId={error.correlationId} />}
+        <Input
+          label="Realized on"
+          type="date"
+          value={date}
+          max={today()}
+          onChange={(e) => setDate(e.target.value)}
+          hint="The date on the bank statement."
+        />
+      </div>
+    </Dialog>
+  );
+}
+
+function useSubmit(run: () => Promise<unknown>, onDone: () => void) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  async function submit() {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await run();
+      onDone();
+    } catch (e) {
+      setError(e as ApiError);
+      setSubmitting(false);
+    }
+  }
+
+  return { submit, submitting, error };
 }
 
 function Detail({ label, value, sub }: { label: string; value: string; sub?: string }) {

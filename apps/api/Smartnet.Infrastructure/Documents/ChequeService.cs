@@ -116,6 +116,19 @@ public sealed class ChequeService : IChequeCreator, IChequeVoider, IChequePrintR
                 "This cheque was changed by someone else while you were viewing it.");
         }
 
+        // The bank has paid it, so it exists. Undoing that first also puts its money back where it was.
+        if (cheque.Status == ChequeStatus.Realized)
+        {
+            throw new ChequeStateException("This cheque is realized. Undo that first, then void it.");
+        }
+
+        // Its payment would be left waiting in Uncleared Cheques for a cheque no longer there to realize.
+        if (await ChequePostings.UnclearedAsync(_db, cheque, cancellationToken).ConfigureAwait(false) != 0m)
+        {
+            throw new ChequeStateException(
+                "This cheque was issued for a payment. Mark it returned, or void the payment, instead of voiding the cheque.");
+        }
+
         // Soft delete — the legacy delete hard-removed the row; here its history is kept.
         cheque.DeletedAt = _time.GetUtcNow().UtcDateTime;
         cheque.DeletedBy = _change.UserId;

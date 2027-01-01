@@ -139,7 +139,7 @@ public sealed class SupplierPaymentService : ISupplierPaymentCreator, ISupplierP
             request.CompanyId, request.Date, GlSources.SupplierPayment, payment.Id, request.Reference,
             [
                 GlChart.Payable(total, 0m),
-                GlChart.CashOrBank(request.Method, 0m, total),
+                ChequePostings.MoneyOut(request.Method, total, existingCheque?.Status == ChequeStatus.Realized),
             ]), cancellationToken).ConfigureAwait(false);
 
         // Paid with a cheque already in the register → tie that cheque to this payment rather than raising a
@@ -193,6 +193,11 @@ public sealed class SupplierPaymentService : ISupplierPaymentCreator, ISupplierP
                 $"Cheque {cheque.ChequeNumber} is already tied to a {(cheque.SourceType == ChequeSource.SupplierPayment ? "supplier payment" : "expense")}.");
         }
 
+        if (cheque.Status is ChequeStatus.Returned or ChequeStatus.Cancelled)
+        {
+            throw new SupplierPaymentChequeUnavailableException($"Cheque {cheque.ChequeNumber} was returned or cancelled.");
+        }
+
         if (cheque.SupplierId is { } payee && payee != request.SupplierId)
         {
             throw new SupplierPaymentChequeUnavailableException($"Cheque {cheque.ChequeNumber} is made out to a different supplier.");
@@ -223,7 +228,10 @@ public sealed class SupplierPaymentService : ISupplierPaymentCreator, ISupplierP
 
         var now = _time.GetUtcNow().UtcDateTime;
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        // Joins the caller's transaction when there is one — a returned cheque voids its payment as one act.
+        await using var transaction = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
 
         foreach (var group in payment.Allocations.GroupBy(a => a.SupplierInvoiceId))
         {
@@ -252,19 +260,29 @@ public sealed class SupplierPaymentService : ISupplierPaymentCreator, ISupplierP
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        // Reverse the payment's GL entry — Dr Cash/Bank, Cr Accounts Payable (money back, we owe it again).
+        // Reverse the payment's GL entries: we owe it again, and the money comes back to wherever it is now —
+        // Cash, Bank, or Uncleared Cheques when the bank has not paid the cheque yet.
         if (payment.CompanyId is { } companyId)
         {
-            await _gl.PostAsync(new GlPosting(
-                companyId, DateOnly.FromDateTime(now), GlSources.SupplierPaymentVoid, payment.Id,
-                $"Supplier payment {payment.Id} voided",
-                [
-                    GlChart.CashOrBank(payment.Method, payment.Amount, 0m),
-                    GlChart.Payable(0m, payment.Amount),
-                ]), cancellationToken).ConfigureAwait(false);
+            var posted = await ChequePostings.EntriesOf(_db, GlSources.SupplierPayment, payment.Id)
+                .Select(e => e.Id)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            await _gl.PostDifferenceAsync(
+                new GlPosting(
+                    companyId, DateOnly.FromDateTime(now), GlSources.SupplierPaymentVoid, payment.Id,
+                    $"Supplier payment {payment.Id} voided", []),
+                posted,
+                cancellationToken).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await ChequePostings.CancelChequesAsync(_db, ChequeSource.SupplierPayment, payment.Id, cancellationToken).ConfigureAwait(false);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The derived outstanding and owning supplier of each supplier invoice, summed from the payables ledger.</summary>

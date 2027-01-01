@@ -104,7 +104,7 @@ public sealed class ExpensePaymentService : IExpensePayments
                 companyId, payment.Date, GlSources.ExpensePayment, row.Id, payment.Reference,
                 [
                     GlChart.Payable(payment.Amount, 0m),
-                    GlChart.CashOrBank(payment.Method, 0m, payment.Amount),
+                    ChequePostings.MoneyOut(payment.Method, payment.Amount),
                 ]), cancellationToken).ConfigureAwait(false);
         }
 
@@ -126,15 +126,12 @@ public sealed class ExpensePaymentService : IExpensePayments
                 "This payment was changed by someone else while you were viewing it.");
         }
 
-        // Whether this payment posted anything decides whether the void reverses anything — a migrated one
-        // never did, so voiding it simply puts the expense back to outstanding.
-        var posted = await _db.GlEntries
-            .AnyAsync(e => e.SourceType == GlSources.ExpensePayment && e.SourceId == paymentId, cancellationToken)
-            .ConfigureAwait(false);
-
         var now = _time.GetUtcNow().UtcDateTime;
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        // Joins the caller's transaction when there is one — a returned cheque voids its payment as one act.
+        await using var transaction = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
 
         payment.DeletedAt = now;
         payment.DeletedBy = _change.UserId;
@@ -157,19 +154,29 @@ public sealed class ExpensePaymentService : IExpensePayments
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        // Reverse it — Dr Cash/Bank, Cr Accounts Payable: the money comes back and the expense is owed again.
-        if (posted && payment.CompanyId is { } companyId)
+        // Reverse whatever it posted: the expense is owed again and the money comes back to wherever it is now.
+        // A migrated payment posted nothing, so this posts nothing.
+        if (payment.CompanyId is { } companyId)
         {
-            await _gl.PostAsync(new GlPosting(
-                companyId, DateOnly.FromDateTime(now), GlSources.ExpensePaymentVoid, payment.Id,
-                $"Expense payment {payment.Id} voided",
-                [
-                    GlChart.CashOrBank(payment.Method, payment.Amount, 0m),
-                    GlChart.Payable(0m, payment.Amount),
-                ]), cancellationToken).ConfigureAwait(false);
+            var posted = await ChequePostings.EntriesOf(_db, GlSources.ExpensePayment, payment.Id)
+                .Select(e => e.Id)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            await _gl.PostDifferenceAsync(
+                new GlPosting(
+                    companyId, DateOnly.FromDateTime(now), GlSources.ExpensePaymentVoid, payment.Id,
+                    $"Expense payment {payment.Id} voided", []),
+                posted,
+                cancellationToken).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await ChequePostings.CancelChequesAsync(_db, ChequeSource.ExpensePayment, payment.Id, cancellationToken).ConfigureAwait(false);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The company off the legacy <c>company</c> varchar, for a row that has no typed company_id.</summary>

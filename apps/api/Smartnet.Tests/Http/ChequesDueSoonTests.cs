@@ -72,9 +72,36 @@ public sealed class ChequesDueSoonTests
         ids.Should().Contain(edge, "the last day of the window is inside it");
         ids.Should().NotContain(beyond);
 
-        // Forward-looking only. Nothing can mark a cheque as banked, so an overdue list would only ever
-        // grow and the warning would become permanent furniture.
+        // Forward-looking only. Cheques past their date and not realized are on the cheques report.
         ids.Should().NotContain(past, "a cheque already due is not something this can tell you to act on");
+    }
+
+    [Fact]
+    public async Task A_cheque_the_bank_has_paid_is_no_longer_warned_about()
+    {
+        var id = await SeedTypedCheque("Paid early", Today);
+
+        var realized = await _api.SignedIn.PostAsJsonAsync(
+            $"/api/cheques/{id}/realize", new { realizedOn = Today, expectedRowVersion = await RowVersion(id) });
+        realized.StatusCode.Should().Be(HttpStatusCode.NoContent, await realized.Content.ReadAsStringAsync());
+
+        (await GetDueSoon()).Cheques.Should().NotContain(c => c.Id == id);
+
+        // And a second person, still looking at the old copy, is told rather than obeyed.
+        var again = await _api.SignedIn.PostAsJsonAsync(
+            $"/api/cheques/{id}/realize", new { realizedOn = Today, expectedRowVersion = await RowVersion(id) });
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var report = await _api.SignedIn.GetStringAsync("/api/reports/cheques?status=realized");
+        report.Should().Contain("Paid early");
+        (await _api.SignedIn.GetStringAsync("/api/reports/cheques?status=due")).Should().NotContain("Paid early");
+        (await _api.SignedIn.GetAsync("/api/reports/cheques/export?status=realized")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private async Task<int> RowVersion(long id)
+    {
+        await using var db = NewContext();
+        return await db.Cheques.Where(c => c.Id == id).Select(c => c.RowVersion).SingleAsync();
     }
 
     [Fact]

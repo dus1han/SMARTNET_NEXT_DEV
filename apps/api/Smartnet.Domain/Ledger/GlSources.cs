@@ -24,6 +24,13 @@ public static class GlSources
     public const string SupplierInvoiceVoid = "SupplierInvoiceVoid";
     public const string SupplierPayment = "SupplierPayment";
     public const string SupplierPaymentVoid = "SupplierPaymentVoid";
+
+    /// <summary>The bank paying a cheque this business wrote. Keyed on the cheque.</summary>
+    public const string ChequeRealized = "ChequeRealized";
+
+    /// <summary>A realization that turned out to be a mistake, and the entry reversing it. Both keyed on the former.</summary>
+    public const string ChequeRealizedUndone = "ChequeRealizedUndone";
+    public const string ChequeRealizedUndo = "ChequeRealizedUndo";
     public const string PayablesPayment = "PayablesPayment";
     public const string Expense = "Expense";
     public const string ExpenseVoid = "ExpenseVoid";

@@ -313,6 +313,10 @@ namespace Smartnet.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime(6)")
                         .HasColumnName("printed_at");
 
+                    b.Property<DateOnly?>("RealizedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("realized_on");
+
                     b.Property<int>("RowVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("int")
@@ -326,6 +330,14 @@ namespace Smartnet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("varchar(24)")
                         .HasColumnName("source_type");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Issued")
+                        .HasColumnName("cheque_status");
 
                     b.Property<string>("SupplierCode")
                         .HasMaxLength(100)

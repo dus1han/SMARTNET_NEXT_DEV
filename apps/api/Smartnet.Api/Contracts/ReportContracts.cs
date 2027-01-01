@@ -124,10 +124,18 @@ public sealed record ChequeRow(
     string? CreatedBy,
     string? CreatedAt,
     string? PrintedAt,
-    bool HasDataIssue);
+    bool HasDataIssue,
+    string Status,
+    DateOnly? RealizedOn);
 
+/// <param name="RealizedTotal">Of the rows shown: paid by the bank.</param>
+/// <param name="FutureTotal">Not realized, and due after today.</param>
+/// <param name="DueTotal">Not realized, though its date has come — check it against the bank statement.</param>
 public sealed record ChequeReportResponse(
     decimal Total,
+    decimal RealizedTotal,
+    decimal FutureTotal,
+    decimal DueTotal,
     int Count,
     int FlaggedCount,
     IReadOnlyList<ChequeRow> Rows);

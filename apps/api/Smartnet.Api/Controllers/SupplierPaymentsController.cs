@@ -123,6 +123,7 @@ public sealed class SupplierPaymentsController : ControllerBase
         var cheques = await _db.Cheques
             .Where(c => c.CompanyId == companyId
                 && c.SourceType == null
+                && (c.Status == ChequeStatus.Issued || c.Status == ChequeStatus.Realized)
                 && (c.SupplierId == supplierId || c.SupplierId == null))
             .OrderByDescending(c => c.ChequeDate)
             .ThenByDescending(c => c.Id)

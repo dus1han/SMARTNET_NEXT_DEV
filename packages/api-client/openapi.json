@@ -709,6 +709,122 @@
         }
       }
     },
+    "/api/cheques/{id}/realize": {
+      "post": {
+        "tags": [
+          "Cheques"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RealizeChequeRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RealizeChequeRequest"
+                  }
+                ]
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RealizeChequeRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/cheques/{id}/undo-realize": {
+      "post": {
+        "tags": [
+          "Cheques"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "expectedRowVersion",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/cheques/{id}/return": {
+      "post": {
+        "tags": [
+          "Cheques"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "expectedRowVersion",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/credit-notes/{id}/pdf": {
       "get": {
         "tags": [
@@ -7725,6 +7841,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7775,6 +7898,13 @@
           },
           {
             "name": "company",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
             "in": "query",
             "schema": {
               "type": "string"
@@ -11501,7 +11631,8 @@
           "payTo",
           "printCount",
           "rowVersion",
-          "source"
+          "source",
+          "status"
         ],
         "type": "object",
         "properties": {
@@ -11567,6 +11698,14 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "realizedOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11605,13 +11744,28 @@
       "ChequeReportResponse": {
         "required": [
           "count",
+          "dueTotal",
           "flaggedCount",
+          "futureTotal",
+          "realizedTotal",
           "rows",
           "total"
         ],
         "type": "object",
         "properties": {
           "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "realizedTotal": {
+            "type": "number",
+            "format": "double"
+          },
+          "futureTotal": {
+            "type": "number",
+            "format": "double"
+          },
+          "dueTotal": {
             "type": "number",
             "format": "double"
           },
@@ -11637,7 +11791,8 @@
           "amount",
           "amountInWords",
           "hasDataIssue",
-          "id"
+          "id",
+          "status"
         ],
         "type": "object",
         "properties": {
@@ -11688,6 +11843,14 @@
           },
           "hasDataIssue": {
             "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "realizedOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11699,7 +11862,8 @@
           "origin",
           "payTo",
           "printCount",
-          "source"
+          "source",
+          "status"
         ],
         "type": "object",
         "properties": {
@@ -11749,6 +11913,14 @@
           "lastPrintedAt": {
             "type": "string",
             "format": "date-time",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "realizedOn": {
+            "type": "string",
+            "format": "date",
             "nullable": true
           }
         },
@@ -17967,6 +18139,24 @@
             "format": "int32"
           },
           "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RealizeChequeRequest": {
+        "required": [
+          "expectedRowVersion",
+          "realizedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "realizedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "expectedRowVersion": {
             "type": "integer",
             "format": "int32"
           }

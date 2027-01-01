@@ -64,6 +64,8 @@ public class ChequeConfiguration : IEntityTypeConfiguration<Cheque>
         builder.Property(c => c.PrintedAt).HasColumnName("printed_at");
         builder.Property(c => c.SourceType).HasColumnName("source_type").HasMaxLength(24);
         builder.Property(c => c.SourceId).HasColumnName("source_id");
+        builder.Property(c => c.Status).HasColumnName("cheque_status").HasMaxLength(16).HasDefaultValue(ChequeStatus.Issued);
+        builder.Property(c => c.RealizedOn).HasColumnName("realized_on");
         builder.Property(c => c.DataOrigin).HasColumnName("data_origin").HasMaxLength(16);
 
         builder.HasIndex(c => new { c.SourceType, c.SourceId });

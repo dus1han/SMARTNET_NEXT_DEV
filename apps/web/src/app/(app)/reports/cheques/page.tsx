@@ -1,26 +1,31 @@
 "use client";
 
 /**
- * Cheques report (chequerpt) — cheques by period. On the spine; the export additionally fixes the
+ * Cheques report (chequerpt) — cheques by period, or by where they stand with the bank. On the spine; the export additionally fixes the
  * legacy one-cell overwrite (created-by / created-at / printed-at are separate) and derives the
  * amount-in-words rather than reading the null column.
  */
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Banknote, Hash } from "lucide-react";
+import { AlertTriangle, Banknote, CalendarClock, Check, Clock } from "lucide-react";
 import { ApiError } from "@/lib/api";
-import { chequeReportExportUrl, getChequeReport, type ChequeRow } from "@/lib/reports";
+import { chequeReportExportUrl, getChequeReport, type ChequeFilter, type ChequeRow } from "@/lib/reports";
+import { ChequeStatusBadge } from "@/components/cheque-status";
 import { PageHeader } from "@/components/shell/app-shell";
 import { DataTable, type ColumnDef } from "@/components/data-table";
 import { ReportFilterBar, StatTile, formatMoney, formatReportDate , useReportFilters } from "@/components/reports";
-import { AnimatedNumber, ErrorBanner, FadeIn } from "@/components/ui";
+import { AnimatedNumber, ErrorBanner, FadeIn, Select } from "@/components/ui";
 
 export default function ChequesReportPage() {
   const { from, setFrom, to, setTo, company, setCompany } = useReportFilters();
+  const [status, setStatus] = useState<ChequeFilter>("");
+  // These two are a position as of today, so a date range has nothing to narrow.
+  const asOfToday = status === "future" || status === "due";
 
   const report = useQuery({
-    queryKey: ["cheque-report", from, to, company],
-    queryFn: () => getChequeReport({ from, to }, company),
+    queryKey: ["cheque-report", from, to, company, status],
+    queryFn: () => getChequeReport({ from, to }, company, status),
   });
 
   const loadError = report.error as ApiError | null;
@@ -33,23 +38,45 @@ export default function ChequesReportPage() {
         description="Cheques by date for the company you are working in. The export lists each one with its amount in words."
       />
 
-      <ReportFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} company={company} onCompany={setCompany} />
+      <ReportFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} company={company} onCompany={setCompany} showDates={!asOfToday}>
+        <Select label="Show" value={status} onChange={(e) => setStatus(e.target.value as ChequeFilter)} className="w-56">
+          <option value="">All cheques</option>
+          <option value="realized">Realized cheques</option>
+          <option value="future">Future cheques</option>
+          <option value="due">Due, not realized</option>
+          <option value="returned">Returned or cancelled</option>
+        </Select>
+      </ReportFilterBar>
 
       {loadError && <ErrorBanner message={loadError.message} correlationId={loadError.correlationId} />}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
-          label="Total"
+          label={data ? `Total · ${data.count} cheque${data.count === 1 ? "" : "s"}` : "Total"}
           icon={Banknote}
           color="indigo"
           value={data ? <AnimatedNumber value={data.total} format={formatMoney} /> : "—"}
         />
         <StatTile
-          label="Cheques"
-          icon={Hash}
-          color="slate"
+          label="Realized"
+          icon={Check}
+          color="emerald"
           delayMs={70}
-          value={data ? <AnimatedNumber value={data.count} format={(n) => Math.round(n).toLocaleString()} /> : "—"}
+          value={data ? <AnimatedNumber value={data.realizedTotal} format={formatMoney} /> : "—"}
+        />
+        <StatTile
+          label="Future"
+          icon={CalendarClock}
+          color="slate"
+          delayMs={140}
+          value={data ? <AnimatedNumber value={data.futureTotal} format={formatMoney} /> : "—"}
+        />
+        <StatTile
+          label="Due, not realized"
+          icon={Clock}
+          color="amber"
+          delayMs={210}
+          value={data ? <AnimatedNumber value={data.dueTotal} format={formatMoney} /> : "—"}
         />
       </div>
 
@@ -68,9 +95,11 @@ export default function ChequesReportPage() {
         defaultSort={{ id: "date", desc: true }}
         searchable={(r) => `${r.payTo ?? ""} ${r.bank ?? ""} ${r.chequeNo ?? ""} ${r.createdBy ?? ""}`}
         searchPlaceholder="Search cheques…"
-        exportUrl={chequeReportExportUrl({ from, to }, company)}
+        exportUrl={chequeReportExportUrl({ from, to }, company, status)}
         exportFilename="cheques.xlsx"
-        empty={{ title: "No cheques in this period", description: "Widen the date range." }}
+        empty={asOfToday
+          ? { title: "No cheques here", description: "Nothing is waiting to be realized in this view." }
+          : { title: "No cheques in this period", description: "Widen the date range." }}
       />
     </FadeIn>
   );
@@ -94,6 +123,12 @@ const columns: ColumnDef<ChequeRow, unknown>[] = [
     },
   },
   {
+    id: "due",
+    header: "Due",
+    accessorFn: (row) => row.dueDate ?? "",
+    cell: ({ row }) => <span className="whitespace-nowrap text-text">{formatReportDate(row.original.dueDate)}</span>,
+  },
+  {
     id: "payTo",
     header: "Pay to",
     accessorFn: (row) => row.payTo ?? "",
@@ -105,6 +140,25 @@ const columns: ColumnDef<ChequeRow, unknown>[] = [
     meta: { align: "right" },
     accessorFn: (row) => row.amount,
     cell: ({ row }) => <span className="tabular text-text">{formatMoney(row.original.amount)}</span>,
+  },
+  {
+    id: "status",
+    header: "Status",
+    accessorFn: (row) => row.status,
+    cell: ({ row }) => <ChequeStatusBadge status={row.original.status} />,
+  },
+  {
+    id: "realizedOn",
+    header: "Realized on",
+    accessorFn: (row) => row.realizedOn ?? "",
+    cell: ({ row }) => {
+      const { status, realizedOn } = row.original;
+      return (
+        <span className="whitespace-nowrap text-muted">
+          {realizedOn ? formatReportDate(realizedOn) : status === "Realized" ? "Not recorded" : "—"}
+        </span>
+      );
+    },
   },
   {
     id: "bank",

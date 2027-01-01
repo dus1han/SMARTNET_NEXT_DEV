@@ -132,6 +132,21 @@ test("record a cheque", async ({ page }) => {
   // The register redirects straight into the print overlay, so the id is what matters here.
   await page.waitForURL(/\/cheques\/\d+/);
   await expect(page.getByRole("heading", { name: /Cheque · .*250(\.00)?/ })).toBeVisible();
+
+  // Raising one opens its print preview; the cheque itself is underneath.
+  await page.goto(page.url().split("?")[0]);
+  await page.getByRole("button", { name: "Realized", exact: true }).click();
+  await page.getByRole("button", { name: "Mark realized" }).click();
+  await expect(page.getByText("Realized on")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo realized" })).toBeVisible();
+  await page.screenshot({ path: "test-results/cheque-realized.png", fullPage: true });
+
+  await page.goto("/reports/cheques");
+  await page.getByLabel("Show").selectOption("realized");
+  await expect(page.getByRole("cell", { name: "100077" })).toBeVisible();
+  await page.screenshot({ path: "test-results/cheque-report.png", fullPage: true });
+  await page.getByLabel("Show").selectOption("future");
+  await expect(page.getByText("No cheques here")).toBeVisible();
 });
 
 test("record an expense against a category", async ({ page }) => {

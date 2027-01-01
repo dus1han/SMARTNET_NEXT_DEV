@@ -33,4 +33,11 @@ public partial class Cheque
 
     /// <summary>The Phase 7 adoption discriminator: <c>new</c> for a cheque this app raised, <c>legacy</c> for an adopted one.</summary>
     public string? DataOrigin { get; set; }
+
+    /// <summary>Issued, Realized, Returned or Cancelled.</summary>
+    public string Status { get; set; } = "Issued";
+
+    public DateOnly? RealizedOn { get; set; }
+
+    public DateTime? DeletedAt { get; set; }
 }

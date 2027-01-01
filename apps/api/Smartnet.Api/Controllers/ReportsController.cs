@@ -223,8 +223,9 @@ public sealed class ReportsController : ControllerBase
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
         [FromQuery] string? company,
+        [FromQuery] string? status,
         CancellationToken cancellationToken) =>
-        Ok(await BuildCheques(new ReportPeriod(from, to), company, cancellationToken).ConfigureAwait(false));
+        Ok(await BuildCheques(new ReportPeriod(from, to), company, status, cancellationToken).ConfigureAwait(false));
 
     [HttpGet("cheques/export")]
     [RequirePermission(Permissions.ChequesReport)]
@@ -232,9 +233,10 @@ public sealed class ReportsController : ControllerBase
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
         [FromQuery] string? company,
+        [FromQuery] string? status,
         CancellationToken cancellationToken)
     {
-        var report = await BuildCheques(new ReportPeriod(from, to), company, cancellationToken).ConfigureAwait(false);
+        var report = await BuildCheques(new ReportPeriod(from, to), company, status, cancellationToken).ConfigureAwait(false);
 
         var workbook = _excel.Export<ChequeRow>(
             "Cheques",
@@ -243,6 +245,8 @@ public sealed class ReportsController : ControllerBase
                 new("Due", r => r.DueDate is { } d ? d.ToDateTime(TimeOnly.MinValue) : (DateTime?)null, ExcelFormat.Date),
                 new("Pay To", r => r.PayTo),
                 new("Amount", r => r.Amount, ExcelFormat.Money),
+                new("Status", r => r.Status),
+                new("Realized On", r => r.RealizedOn is { } d ? d.ToDateTime(TimeOnly.MinValue) : (DateTime?)null, ExcelFormat.Date),
                 new("Amount in Words", r => r.AmountInWords),
                 new("Bank", r => r.Bank),
                 new("Cheque No", r => r.ChequeNo),
@@ -1076,12 +1080,12 @@ public sealed class ReportsController : ControllerBase
         return CustomerSalesReport.Build(invoices, customerNames, period);
     }
 
-    private async Task<ChequeReportResponse> BuildCheques(ReportPeriod period, string? company, CancellationToken cancellationToken)
+    private async Task<ChequeReportResponse> BuildCheques(ReportPeriod period, string? company, string? status, CancellationToken cancellationToken)
     {
         var scope = CompanyScope(company);
         if (scope.Count == 0)
         {
-            return new ChequeReportResponse(0m, 0, 0, []);
+            return new ChequeReportResponse(0m, 0m, 0m, 0m, 0, 0, []);
         }
 
         var cheques = await _legacy.Cheques
@@ -1089,7 +1093,7 @@ public sealed class ReportsController : ControllerBase
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return ChequeReport.Build(cheques, period);
+        return ChequeReport.Build(cheques, period, status, DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
     }
 
     private async Task<JobCardReportResponse> BuildJobCards(ReportPeriod period, string? company, CancellationToken cancellationToken)

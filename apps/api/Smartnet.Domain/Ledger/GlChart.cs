@@ -25,6 +25,9 @@ public static class GlChart
     public static GlPostingLine Payable(decimal debit, decimal credit) =>
         new(GlAccountCodes.AccountsPayable, "Accounts Payable", AccountType.Liability, false, debit, credit);
 
+    public static GlPostingLine UnclearedCheques(decimal debit, decimal credit) =>
+        new(GlAccountCodes.UnclearedCheques, "Uncleared Cheques", AccountType.Liability, false, debit, credit);
+
     public static GlPostingLine Sales(decimal debit, decimal credit) =>
         new(GlAccountCodes.Sales, "Sales", AccountType.Income, false, debit, credit);
 

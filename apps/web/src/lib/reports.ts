@@ -123,11 +123,14 @@ export const customerSalesReportExportUrl = (period: ReportPeriod, company: Comp
 
 // --- Cheques (chequerpt) ---------------------------------------------------------------------
 
-export const getChequeReport = (period: ReportPeriod, company: CompanyFilter) =>
-  api<ChequeReportResponse>(`/api/reports/cheques${periodQuery(period, { company: companyParam(company) })}`);
+/** Which cheques the report shows. "future" and "due" are as of today and ignore the period. */
+export type ChequeFilter = "" | "realized" | "future" | "due" | "returned";
 
-export const chequeReportExportUrl = (period: ReportPeriod, company: CompanyFilter) =>
-  `/api/reports/cheques/export${periodQuery(period, { company: companyParam(company) })}`;
+export const getChequeReport = (period: ReportPeriod, company: CompanyFilter, status: ChequeFilter) =>
+  api<ChequeReportResponse>(`/api/reports/cheques${periodQuery(period, { company: companyParam(company), status })}`);
+
+export const chequeReportExportUrl = (period: ReportPeriod, company: CompanyFilter, status: ChequeFilter) =>
+  `/api/reports/cheques/export${periodQuery(period, { company: companyParam(company), status })}`;
 
 // --- Job cards (jobcards_rpt) ----------------------------------------------------------------
 

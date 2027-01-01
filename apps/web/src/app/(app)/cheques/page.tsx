@@ -3,7 +3,7 @@
 /**
  * The cheque register (Phase 7, slice 2) — cheques written.
  *
- * A standalone list: this app's own cheques and the legacy ones adopted. No ledger, no balance.
+ * This app's own cheques and the legacy ones adopted, each with where it stands at the bank.
  *
  * Printing is on the cheque itself, not here. A row shows how many times one has been printed, which is
  * the part that belongs in a register — the printing is an act performed on a single cheque.
@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { getCheques, type ChequeSummary } from "@/lib/cheques";
+import { ChequeStatusBadge } from "@/components/cheque-status";
 import { PageHeader } from "@/components/shell/app-shell";
 import { DataTable, type ColumnDef } from "@/components/data-table";
 import { formatMoney, formatReportDate } from "@/components/reports";
@@ -28,7 +29,7 @@ export default function ChequesPage() {
     <FadeIn className="space-y-6">
       <PageHeader
         title="Cheques"
-        description="Cheques written — this app's own and the legacy ones. Open a cheque to print it; every print is logged."
+        description="Cheques written — this app's own and the legacy ones. Open a cheque to print it, or to mark it realized or returned."
       />
 
       {error && <ErrorBanner message={error.message} correlationId={error.correlationId} />}
@@ -106,6 +107,12 @@ const columns: ColumnDef<ChequeSummary, unknown>[] = [
     header: "Amount",
     meta: { align: "right" },
     cell: ({ row }) => <span className="tabular font-medium text-text">{formatMoney(row.original.amount)}</span>,
+  },
+  {
+    id: "status",
+    accessorFn: (row) => row.status,
+    header: "Status",
+    cell: ({ row }) => <ChequeStatusBadge status={row.original.status} />,
   },
   {
     id: "printed",

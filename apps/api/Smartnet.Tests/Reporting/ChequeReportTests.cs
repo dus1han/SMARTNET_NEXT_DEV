@@ -65,4 +65,58 @@ public sealed class ChequeReportTests
 
         ChequeReport.Build(cheques, july).Count.Should().Be(1);
     }
+
+    private static readonly DateOnly Today = new(2026, 8, 15);
+
+    private static Cheque[] Mixed()
+    {
+        var realized = Chq(1, "1");
+        realized.Status = "Realized";
+        realized.RealizedOn = new DateOnly(2026, 8, 3); // written in July, paid in August
+        var assumed = Chq(2, "2");                      // realized before tracking began: no date, due 1 August
+        assumed.Status = "Realized";
+        var future = Chq(3, "4");
+        future.Duedate = "2026-08-16";
+        var due = Chq(4, "8");
+        due.Duedate = "2026-08-15";
+        var returned = Chq(5, "16");
+        returned.Status = "Returned";
+        var voided = Chq(6, "32");
+        voided.DeletedAt = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
+        return [realized, assumed, future, due, returned, voided];
+    }
+
+    [Theory]
+    [InlineData(null, 31)] // everything but the voided one
+    [InlineData("realized", 3)]
+    [InlineData("future", 4)]
+    [InlineData("due", 8)]
+    [InlineData("returned", 16)]
+    public void Each_filter_shows_its_own_cheques_and_never_a_voided_one(string? filter, int total) =>
+        ChequeReport.Build(Mixed(), ReportPeriod.All, filter, Today).Total.Should().Be(total);
+
+    [Fact]
+    public void Realized_cheques_are_those_the_bank_paid_in_the_period()
+    {
+        ChequeReport.Build(Mixed(), new ReportPeriod(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31)), "realized", Today)
+            .Count.Should().Be(0, "both were written in July but paid in August");
+        ChequeReport.Build(Mixed(), new ReportPeriod(new DateOnly(2026, 8, 1), new DateOnly(2026, 8, 31)), "realized", Today)
+            .Count.Should().Be(2);
+    }
+
+    [Fact]
+    public void Future_cheques_are_shown_whatever_the_period()
+    {
+        var september = new ReportPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30));
+
+        ChequeReport.Build(Mixed(), september, "future", Today).Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void The_totals_split_realized_future_and_due()
+    {
+        var report = ChequeReport.Build(Mixed(), ReportPeriod.All, null, Today);
+
+        (report.RealizedTotal, report.FutureTotal, report.DueTotal).Should().Be((3m, 4m, 8m));
+    }
 }

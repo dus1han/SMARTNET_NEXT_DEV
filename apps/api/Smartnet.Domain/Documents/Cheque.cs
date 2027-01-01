@@ -7,8 +7,8 @@ namespace Smartnet.Domain.Documents;
 /// adopted legacy <c>cheques</c> table.
 /// </summary>
 /// <remarks>
-/// Deliberately standalone: it touches no ledger and no balance — the legacy app never tied a cheque to a
-/// payment, and neither does this. It is a written record (who it was to, the bank, the number, the dates,
+/// The cheque itself is never the money event — the supplier or expense payment it was raised for is. Its
+/// <see cref="Status"/> says whether that money has left the bank yet. Otherwise it is a written record (who it was to, the bank, the number, the dates,
 /// the amount), listed and reprinted. Adopted additively: the typed columns are the new app's source of
 /// truth and the legacy <c>varchar</c> columns sit beside them, dual-written so the surviving
 /// <c>ChequeReport</c> keeps reading. <b>Printing is Phase 8</b> — <see cref="PrintedAt"/> is recorded, not
@@ -60,6 +60,13 @@ public class Cheque : IAuditable, ISoftDeletable
 
     /// <summary>The id of the supplier payment or expense this cheque was raised for; <c>null</c> for a manual cheque.</summary>
     public long? SourceId { get; set; }
+
+    /// <summary>Where it stands with the bank — one of <see cref="ChequeStatus"/>.</summary>
+    public string Status { get; set; } = ChequeStatus.Issued;
+
+    /// <summary>The day the bank paid it. Null while it has not — or for a cheque assumed realized when
+    /// tracking began, whose real date nobody recorded.</summary>
+    public DateOnly? RealizedOn { get; set; }
 
     /// <summary><c>new</c> for cheques this app raised; <c>legacy</c> for the adopted rows.</summary>
     public string DataOrigin { get; set; } = "new";

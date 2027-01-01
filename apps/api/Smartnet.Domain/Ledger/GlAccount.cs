@@ -68,6 +68,9 @@ public static class GlAccountCodes
     public const string SuspendedReceivables = "1150";
     public const string InputVat = "1200";
     public const string AccountsPayable = "2000";
+
+    /// <summary>Cheques written but not yet paid by the bank: the supplier is settled, the money has not left.</summary>
+    public const string UnclearedCheques = "2010";
     public const string OutputVat = "2100";
     public const string Sales = "4000";
     public const string Purchases = "5000";

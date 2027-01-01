@@ -29,10 +29,8 @@ public sealed record ChequeCreatedResponse(long Id, decimal Amount);
 /// <see cref="Smartnet.Domain.Documents.BusinessDays"/>.
 /// </param>
 /// <remarks>
-/// Forward-looking only, and deliberately. A cheque has no cleared or banked state anywhere in this
-/// system — the register is a written record, not a lifecycle — so nothing can ever mark one as dealt
-/// with. An overdue list would therefore only ever grow, and a warning that is permanently on is a
-/// warning nobody reads. What this answers is "what leaves the account next", which is actionable.
+/// Forward-looking only: "what leaves the account next". A cheque already realized, returned or cancelled is
+/// left out. Those past their date and still not realized are on the cheques report.
 /// </remarks>
 public sealed record ChequesDueSoon(
     DateOnly From,
@@ -67,7 +65,13 @@ public sealed record ChequeSummary(
     int PrintCount,
 
     /// <summary>The most recent print, or null if it has never been printed.</summary>
-    DateTime? LastPrintedAt);
+    DateTime? LastPrintedAt,
+
+    /// <summary>Issued, Realized, Returned or Cancelled.</summary>
+    string Status,
+
+    /// <summary>The day the bank paid it; null if it has not, or if nobody recorded when.</summary>
+    DateOnly? RealizedOn);
 
 /// <summary>One cheque, in full — the read view.</summary>
 public sealed record ChequeDetail(
@@ -90,7 +94,13 @@ public sealed record ChequeDetail(
     int PrintCount,
 
     /// <summary>The most recent print, or null if it has never been printed.</summary>
-    DateTime? LastPrintedAt);
+    DateTime? LastPrintedAt,
+
+    /// <summary>Issued, Realized, Returned or Cancelled.</summary>
+    string Status,
+
+    /// <summary>The day the bank paid it; null if it has not, or if nobody recorded when.</summary>
+    DateOnly? RealizedOn);
 
 /// <summary>Server-side validation for a new cheque — company, payee and a positive amount.</summary>
 public sealed class CreateChequeRequestValidator : AbstractValidator<CreateChequeRequest>
@@ -107,3 +117,6 @@ public sealed class CreateChequeRequestValidator : AbstractValidator<CreateChequ
             .WithMessage("A Supplier cheque needs a supplier.");
     }
 }
+
+/// <summary>The bank paid a cheque, on <paramref name="RealizedOn"/>.</summary>
+public sealed record RealizeChequeRequest(DateOnly RealizedOn, int ExpectedRowVersion);

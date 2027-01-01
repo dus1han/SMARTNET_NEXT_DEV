@@ -130,12 +130,15 @@ public static class DependencyInjection
         services.AddScoped<ISupplierPaymentCreator>(sp => sp.GetRequiredService<SupplierPaymentService>());
         services.AddScoped<ISupplierPaymentVoider>(sp => sp.GetRequiredService<SupplierPaymentService>());
 
-        // Cheques (Phase 7, slice 2): the cheque register — a standalone adopted record (no ledger, no
-        // balance) that dual-writes the legacy cheques row for the surviving ChequeReport. One service.
+        // Cheques (Phase 7, slice 2): the cheque register — a written record (the payment it was raised for is
+        // what posts) that dual-writes the legacy cheques row for the surviving ChequeReport. One service.
         services.AddScoped<ChequeService>();
         services.AddScoped<IChequeCreator>(sp => sp.GetRequiredService<ChequeService>());
         services.AddScoped<IChequeVoider>(sp => sp.GetRequiredService<ChequeService>());
         services.AddScoped<IChequePrintRecorder>(sp => sp.GetRequiredService<ChequeService>());
+
+        // What the bank then did with one: realized, or returned (which voids the payment it made).
+        services.AddScoped<IChequeRealizer, ChequeRealizer>();
 
         // Expenses (Phase 7, slice 3): an adopted log that dual-writes the legacy expense_tr row for the
         // surviving ExpenseReport. Recording what was incurred and settling it are separate services,

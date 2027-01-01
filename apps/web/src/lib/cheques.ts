@@ -39,6 +39,18 @@ export const getCheque = (id: number) => api<ChequeDetail>(`/api/cheques/${id}`)
 export const createCheque = (request: CreateChequeRequest) =>
   api<ChequeCreatedResponse>("/api/cheques", { method: "POST", body: request });
 
+/** The bank paid it, on this date. */
+export const realizeCheque = (id: number, expectedRowVersion: number, realizedOn: string) =>
+  api<void>(`/api/cheques/${id}/realize`, { method: "POST", body: { realizedOn, expectedRowVersion } });
+
+/** It was marked realized by mistake. */
+export const undoRealizeCheque = (id: number, expectedRowVersion: number, reason: string) =>
+  api<void>(`/api/cheques/${id}/undo-realize?expectedRowVersion=${expectedRowVersion}`, { method: "POST", reason });
+
+/** The bank returned it, or it was stopped — voids the payment it made, so the bill is owed again. */
+export const returnCheque = (id: number, expectedRowVersion: number, reason: string) =>
+  api<void>(`/api/cheques/${id}/return?expectedRowVersion=${expectedRowVersion}`, { method: "POST", reason });
+
 /** Void a cheque — soft, reason-gated. A stale row_version is a 409. */
 export const voidCheque = (id: number, expectedRowVersion: number, reason: string) =>
   api<void>(`/api/cheques/${id}?expectedRowVersion=${expectedRowVersion}`, { method: "DELETE", reason });

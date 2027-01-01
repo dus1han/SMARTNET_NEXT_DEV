@@ -28,6 +28,7 @@ public sealed class ChequesController : ControllerBase
 {
     private readonly IChequeCreator _creator;
     private readonly IChequeVoider _voider;
+    private readonly IChequeRealizer _realizer;
     private readonly ICompanyContext _company;
     private readonly SmartnetDbContext _db;
     private readonly SmartnetLegacyDbContext _legacy;
@@ -41,6 +42,7 @@ public sealed class ChequesController : ControllerBase
     public ChequesController(
         IChequeCreator creator,
         IChequeVoider voider,
+        IChequeRealizer realizer,
         ICompanyContext company,
         SmartnetDbContext db,
         SmartnetLegacyDbContext legacy,
@@ -52,6 +54,7 @@ public sealed class ChequesController : ControllerBase
         _time = time;
         _creator = creator;
         _voider = voider;
+        _realizer = realizer;
         _company = company;
         _db = db;
         _legacy = legacy;
@@ -210,6 +213,7 @@ public sealed class ChequesController : ControllerBase
         var typed = await _db.Cheques
             .Where(c => c.CompanyId != null
                      && scope.Contains(c.CompanyId.Value)
+                     && c.Status == ChequeStatus.Issued
                      && c.DueDate != null
                      && c.DueDate >= today
                      && c.DueDate <= until)
@@ -227,7 +231,7 @@ public sealed class ChequesController : ControllerBase
             .ToList();
 
         var legacy = await _legacy.Cheques
-            .Where(c => c.DataOrigin != "new")
+            .Where(c => c.DataOrigin != "new" && c.Status == ChequeStatus.Issued)
             .Select(c => new { c.Id, c.Duedate, c.Payto, c.Amount, c.Company })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -291,13 +295,13 @@ public sealed class ChequesController : ControllerBase
 
         var newCheques = await _db.Cheques
             .Where(c => c.CompanyId != null && accessible.Contains(c.CompanyId.Value))
-            .Select(c => new { c.Id, c.ChequeDate, c.DueDate, c.PayTo, c.Bank, c.ChequeNumber, c.Amount, c.CompanyId, c.SourceType, c.PrintedAt })
+            .Select(c => new { c.Id, c.ChequeDate, c.DueDate, c.PayTo, c.Bank, c.ChequeNumber, c.Amount, c.CompanyId, c.SourceType, c.PrintedAt, c.Status, c.RealizedOn })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
         var legacyCheques = (await _legacy.Cheques
             .Where(c => c.DataOrigin != "new")
-            .Select(c => new { c.Id, c.Chequedate, c.Duedate, c.Payto, c.Bank, c.Chkno, c.Amount, c.Company, c.Printeddt })
+            .Select(c => new { c.Id, c.Chequedate, c.Duedate, c.Payto, c.Bank, c.Chkno, c.Amount, c.Company, c.Printeddt, c.Status, c.RealizedOn })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false))
             .Where(c => c.Company != null && accessibleText.Contains(c.Company))
@@ -318,7 +322,7 @@ public sealed class ChequesController : ControllerBase
             .Select(c => new ChequeSummary(
                 c.Id, c.ChequeDate, c.DueDate, c.PayTo, c.Bank, c.ChequeNumber, c.Amount,
                 c.CompanyId is { } cid ? companyNames.GetValueOrDefault(cid) : null, SourceLabel(c.SourceType), "new",
-                CountFor(c.Id), c.PrintedAt))
+                CountFor(c.Id), c.PrintedAt, c.Status, c.RealizedOn))
             .ToList();
 
         rows.AddRange(legacyCheques.Select(c => new ChequeSummary(
@@ -328,7 +332,7 @@ public sealed class ChequesController : ControllerBase
             SourceLabel(null), "legacy",
             // A legacy cheque's prints predate the audit trail, so the count starts at zero. Its
             // printeddt still shows *when* it was last printed under the old system.
-            CountFor(c.Id), ParseLegacyPrintedAt(c.Printeddt))));
+            CountFor(c.Id), ParseLegacyPrintedAt(c.Printeddt), c.Status, c.RealizedOn)));
 
         return Ok(rows
             .OrderByDescending(r => r.ChequeDate ?? DateOnly.MinValue)
@@ -359,7 +363,7 @@ public sealed class ChequesController : ControllerBase
             return Ok(new ChequeDetail(
                 cheque.Id, cheque.ChequeDate, cheque.DueDate, cheque.PayTo, cheque.EntryType, supplierName, cheque.SupplierCode,
                 cheque.Bank, cheque.ChequeNumber, cheque.Amount, companyName, SourceLabel(cheque.SourceType), cheque.RowVersion, "new",
-                await PrintCountAsync(id, cancellationToken).ConfigureAwait(false), cheque.PrintedAt));
+                await PrintCountAsync(id, cancellationToken).ConfigureAwait(false), cheque.PrintedAt, cheque.Status, cheque.RealizedOn));
         }
 
         return await LegacyChequeDetail(id, accessible, cancellationToken).ConfigureAwait(false);
@@ -386,7 +390,7 @@ public sealed class ChequesController : ControllerBase
 
         var c = await _legacy.Cheques
             .Where(x => x.Id == (int)id && x.DataOrigin != "new")
-            .Select(x => new { x.Id, x.Chequedate, x.Duedate, x.Payto, x.Entry, x.Supcode, x.Bank, x.Chkno, x.Amount, x.Company, x.Printeddt })
+            .Select(x => new { x.Id, x.Chequedate, x.Duedate, x.Payto, x.Entry, x.Supcode, x.Bank, x.Chkno, x.Amount, x.Company, x.Printeddt, x.Status, x.RealizedOn })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -406,7 +410,7 @@ public sealed class ChequesController : ControllerBase
             c.Id, LegacyValue.Date(c.Chequedate), LegacyValue.Date(c.Duedate), c.Payto, c.Entry, supplierName,
             string.IsNullOrEmpty(c.Supcode) ? null : c.Supcode, c.Bank, c.Chkno, LegacyValue.Money(c.Amount),
             companyName, SourceLabel(null), 0, "legacy",
-            await PrintCountAsync(id, cancellationToken).ConfigureAwait(false), ParseLegacyPrintedAt(c.Printeddt)));
+            await PrintCountAsync(id, cancellationToken).ConfigureAwait(false), ParseLegacyPrintedAt(c.Printeddt), c.Status, c.RealizedOn));
     }
 
     /// <summary>Record a cheque — a standalone written record; dual-writes the legacy row for the ChequeReport.</summary>
@@ -447,10 +451,47 @@ public sealed class ChequesController : ControllerBase
             return NotFound();
         }
 
+        return await Changing(() => _voider.VoidAsync(id, expectedRowVersion, cancellationToken)).ConfigureAwait(false);
+    }
+
+    /// <summary>The bank paid this cheque.</summary>
+    [HttpPost("{id:long}/realize")]
+    [RequirePermission(Permissions.Cheques)]
+    public async Task<IActionResult> Realize(long id, RealizeChequeRequest request, CancellationToken cancellationToken) =>
+        await VisibleChequeAsync(id, cancellationToken).ConfigureAwait(false) is null
+            ? NotFound()
+            : await Changing(() => _realizer.RealizeAsync(id, request.RealizedOn, request.ExpectedRowVersion, cancellationToken))
+                .ConfigureAwait(false);
+
+    /// <summary>It was marked realized by mistake.</summary>
+    [HttpPost("{id:long}/undo-realize")]
+    [RequirePermission(Permissions.Cheques)]
+    [RequireChangeReason]
+    public async Task<IActionResult> UndoRealize(long id, [FromQuery] int expectedRowVersion, CancellationToken cancellationToken) =>
+        await VisibleChequeAsync(id, cancellationToken).ConfigureAwait(false) is null
+            ? NotFound()
+            : await Changing(() => _realizer.UndoRealizeAsync(id, expectedRowVersion, cancellationToken)).ConfigureAwait(false);
+
+    /// <summary>The bank returned this cheque, or it was stopped. Voids the payment it made.</summary>
+    [HttpPost("{id:long}/return")]
+    [RequirePermission(Permissions.Cheques)]
+    [RequireChangeReason]
+    public async Task<IActionResult> Return(long id, [FromQuery] int expectedRowVersion, CancellationToken cancellationToken) =>
+        await VisibleChequeAsync(id, cancellationToken).ConfigureAwait(false) is null
+            ? NotFound()
+            : await Changing(() => _realizer.ReturnAsync(id, expectedRowVersion, cancellationToken)).ConfigureAwait(false);
+
+    /// <summary>Runs a change to a cheque, turning a refusal or a stale copy into a 409 the user can read.</summary>
+    private async Task<IActionResult> Changing(Func<Task> change)
+    {
         try
         {
-            await _voider.VoidAsync(id, expectedRowVersion, cancellationToken).ConfigureAwait(false);
+            await change().ConfigureAwait(false);
             return NoContent();
+        }
+        catch (ChequeStateException refused)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: refused.Message);
         }
         catch (DbUpdateConcurrencyException)
         {

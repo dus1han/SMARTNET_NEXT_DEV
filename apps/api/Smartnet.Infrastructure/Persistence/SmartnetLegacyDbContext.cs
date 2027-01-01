@@ -130,6 +130,9 @@ public partial class SmartnetLegacyDbContext : DbContext
             entity.Property(e => e.Bank)
                 .HasMaxLength(100)
                 .HasColumnName("bank");
+            entity.Property(e => e.Status).HasColumnName("cheque_status");
+            entity.Property(e => e.RealizedOn).HasColumnName("realized_on");
+            entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
             entity.Property(e => e.Chequedate)
                 .HasMaxLength(100)
                 .HasColumnName("chequedate");
