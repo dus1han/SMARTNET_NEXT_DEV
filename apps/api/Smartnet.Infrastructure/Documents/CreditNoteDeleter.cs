@@ -10,11 +10,13 @@ namespace Smartnet.Infrastructure.Documents;
 public sealed class CreditNoteDeleter : ICreditNoteDeleter
 {
     private readonly SmartnetDbContext _db;
+    private readonly IGeneralLedger _gl;
     private readonly TimeProvider _time;
 
-    public CreditNoteDeleter(SmartnetDbContext db, TimeProvider time)
+    public CreditNoteDeleter(SmartnetDbContext db, IGeneralLedger gl, TimeProvider time)
     {
         _db = db;
+        _gl = gl;
         _time = time;
     }
 
@@ -56,6 +58,26 @@ public sealed class CreditNoteDeleter : ICreditNoteDeleter
         note.DeletedAt = now;
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // And out of the general ledger. A legacy note never posted there, so there is nothing to reverse
+        // and nothing is posted.
+        var posted = await _db.GlEntries
+            .Where(e => (e.SourceType == GlSources.CreditNote || e.SourceType == GlSources.CreditNoteVoid)
+                && e.SourceId == note.Id)
+            .Select(e => e.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (note.CompanyId is { } companyId)
+        {
+            await _gl.PostDifferenceAsync(
+                new GlPosting(
+                    companyId, note.Date, GlSources.CreditNoteVoid, note.Id,
+                    $"Credit note {note.Number} voided", []),
+                posted,
+                cancellationToken).ConfigureAwait(false);
+        }
+
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return new CreditNoteDeleted(note.Id, note.Number);

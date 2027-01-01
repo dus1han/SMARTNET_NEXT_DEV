@@ -25,4 +25,18 @@ public interface IGeneralLedger
 {
     /// <summary>Posts a balanced entry for an event, unless one already exists for it. Returns true if it posted.</summary>
     Task<bool> PostAsync(GlPosting posting, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Posts whatever turns <paramref name="alreadyPosted"/> into <paramref name="target"/> — the difference,
+    /// account by account — or nothing when they already agree. An empty target reverses everything posted.
+    /// </summary>
+    /// <remarks>
+    /// The difference is taken from what the ledger holds, not from the figures the caller believes it holds,
+    /// so a document whose posting had drifted is put right rather than moved by the same amount again.
+    /// </remarks>
+    /// <param name="alreadyPosted">Ids of every entry this document has posted so far.</param>
+    Task<bool> PostDifferenceAsync(
+        GlPosting target,
+        IReadOnlyCollection<long> alreadyPosted,
+        CancellationToken cancellationToken = default);
 }

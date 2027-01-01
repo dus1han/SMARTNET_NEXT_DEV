@@ -18,6 +18,7 @@ public sealed class InvoiceEditor : IInvoiceEditor
     private readonly ITaxEngine _tax;
     private readonly IDocumentVersionWriter _versions;
     private readonly ILegacyInvoiceAdopter _adopter;
+    private readonly IGeneralLedger _gl;
     private readonly IBusinessRuleReader _rules;
     private readonly IChangeContext _change;
     private readonly TimeProvider _time;
@@ -28,6 +29,7 @@ public sealed class InvoiceEditor : IInvoiceEditor
         ITaxEngine tax,
         IDocumentVersionWriter versions,
         ILegacyInvoiceAdopter adopter,
+        IGeneralLedger gl,
         IBusinessRuleReader rules,
         IChangeContext change,
         TimeProvider time)
@@ -37,6 +39,7 @@ public sealed class InvoiceEditor : IInvoiceEditor
         _tax = tax;
         _versions = versions;
         _adopter = adopter;
+        _gl = gl;
         _rules = rules;
         _change = change;
         _time = time;
@@ -199,6 +202,8 @@ public sealed class InvoiceEditor : IInvoiceEditor
             .WriteAsync(DocumentTypes.Invoice, invoice.Id, invoice.CompanyId, Snapshot(invoice, calc, customer, company), _change.Reason, cancellationToken)
             .ConfigureAwait(false);
 
+        await AdjustGeneralLedgerAsync(invoice, company.Id, versionNo, cancellationToken).ConfigureAwait(false);
+
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         var outstanding = await _db.ReceivablesLedger
@@ -321,6 +326,43 @@ public sealed class InvoiceEditor : IInvoiceEditor
             OccurredAt = invoice.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
             Note = $"Adjustment on edit ({(delta > 0 ? "+" : string.Empty)}{delta.ToString(CultureInfo.InvariantCulture)})",
         });
+    }
+
+    /// <summary>
+    /// Brings the general ledger to the invoice as it now stands, so the P&amp;L and trial balance report the
+    /// edited figures rather than the ones it was first issued with.
+    /// </summary>
+    private async Task AdjustGeneralLedgerAsync(
+        Invoice invoice,
+        long companyId,
+        int versionNo,
+        CancellationToken cancellationToken)
+    {
+        var posted = await InvoicePostings.EntriesOf(_db, invoice.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // A corrected date takes the entries with it, as MovePostingsAsync does for receivables and stock.
+        foreach (var entry in posted.Where(e => e.Date != invoice.Date))
+        {
+            entry.Date = invoice.Date;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Keyed on this edit's version: the next edit of the same invoice is a different event.
+        var versionId = await _db.DocumentVersions
+            .Where(v => v.DocType == DocumentTypes.Invoice && v.DocId == invoice.Id && v.VersionNo == versionNo)
+            .Select(v => v.Id)
+            .SingleAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        await _gl.PostDifferenceAsync(
+            new GlPosting(
+                companyId, invoice.Date, GlSources.InvoiceEdit, versionId,
+                $"Invoice {invoice.Number} edited", InvoicePostings.Lines(invoice)),
+            [.. posted.Select(e => e.Id)],
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

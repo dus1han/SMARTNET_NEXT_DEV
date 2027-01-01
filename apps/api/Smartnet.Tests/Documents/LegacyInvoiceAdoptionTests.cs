@@ -97,7 +97,7 @@ public sealed class LegacyInvoiceAdoptionTests
 
         await using (var db = _fixture.CreateContext(change))
         {
-            await new InvoiceDeleter(db, LegacyContext(), AdopterFor(db, change), Clock).DeleteAsync(invoiceId, rowVersion);
+            await new InvoiceDeleter(db, LegacyContext(), AdopterFor(db, change), new GeneralLedger(db), Clock).DeleteAsync(invoiceId, rowVersion);
         }
 
         await using (var db = _fixture.CreateContext(change))
@@ -155,7 +155,7 @@ public sealed class LegacyInvoiceAdoptionTests
 
     private InvoiceEditor EditorFor(TestDbContext db, FakeChangeContext change) => new(
         db, LegacyContext(), new TaxEngine(), new DocumentVersionWriter(db, change, Clock),
-        AdopterFor(db, change), new BusinessRuleReader(db), change, Clock);
+        AdopterFor(db, change), new GeneralLedger(db), new BusinessRuleReader(db), change, Clock);
 
     private static LegacyInvoiceAdopter AdopterFor(TestDbContext db, FakeChangeContext change) => new(
         db, new TaxEngine(), new DocumentVersionWriter(db, change, Clock), new BusinessRuleReader(db));

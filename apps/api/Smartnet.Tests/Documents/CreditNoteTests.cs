@@ -101,6 +101,46 @@ public sealed class CreditNoteTests
     }
 
     [Fact]
+    public async Task Voiding_a_credit_note_puts_the_sale_back_in_the_general_ledger()
+    {
+        var (companyId, customerId, itemId) = await SeedCompanyCustomerItemAndSeries(vatRegistered: true);
+        var change = new FakeChangeContext { UserId = 1, CompanyId = companyId, Reason = "Raised by mistake" };
+        var invoice = await CreateParentInvoice(change, companyId, customerId, itemId);
+
+        long noteId;
+        await using (var db = _fixture.CreateContext(change))
+        {
+            noteId = (await CreatorFor(db, change).CreateAsync(new NewCreditNote(
+                companyId, customerId, invoice.Id, invoice.Number, new DateOnly(2026, 7, 20),
+                ReturnsStock: true, TaxRateId: null, TaxRatePercentage: 18m,
+                Lines:
+                [
+                    new NewCreditNoteLine(itemId, "I-1", "Widget", 2m, 100m, 10m, Cost: 120m),
+                    new NewCreditNoteLine(null, null, "Labour", 1m, 50m, 0m, Cost: null),
+                ]))).Id;
+        }
+
+        async Task<decimal> Sales()
+        {
+            await using var db = _fixture.CreateContext(change);
+            return await (from l in db.GlLines
+                          join a in db.GlAccounts on l.AccountId equals a.Id
+                          where a.CompanyId == companyId && a.Code == GlAccountCodes.Sales
+                          select l.Credit - l.Debit).SumAsync();
+        }
+
+        (await Sales()).Should().Be(0m); // fully credited
+
+        await using (var db = _fixture.CreateContext(change))
+        {
+            var rowVersion = (await db.CreditNotes.AsNoTracking().FirstAsync(c => c.Id == noteId)).RowVersion;
+            await new CreditNoteDeleter(db, new GeneralLedger(db), Clock).DeleteAsync(noteId, rowVersion);
+        }
+
+        (await Sales()).Should().Be(230m);
+    }
+
+    [Fact]
     public async Task A_credit_note_that_does_not_return_stock_leaves_stock_untouched()
     {
         var (companyId, customerId, itemId) = await SeedCompanyCustomerItemAndSeries(vatRegistered: true);

@@ -311,6 +311,63 @@ public sealed class InvoiceEditTests
 
     // --- Seeding ---------------------------------------------------------------------------------
 
+    [Fact]
+    public async Task The_general_ledger_follows_every_edit_and_a_void_takes_the_sale_back_out()
+    {
+        var (companyId, customerId, itemId) = await SeedCompanyCustomerItemAndSeries();
+        var change = new FakeChangeContext { UserId = 1, CompanyId = companyId, Reason = "Correcting the quantity" };
+        var created = await CreateInvoice(change, companyId, customerId, itemId);
+
+        async Task Edit(decimal quantity, DateOnly? date = null)
+        {
+            await using var db = _fixture.CreateContext(change);
+            var invoice = await db.Invoices.AsNoTracking().Include(i => i.Lines).FirstAsync(i => i.Id == created.Id);
+            var line = invoice.Lines.First(l => l.ItemId == itemId);
+            await EditorFor(db, change).EditAsync(created.Id, new EditInvoice(
+                invoice.RowVersion, "PO-99", null, 0m,
+                [new EditInvoiceLine(line.Id, itemId, "I-1", "Widget", quantity, 100m, 0m, Cost: 60m)]) { Date = date });
+        }
+
+        // Net debit per account, and the dates it sits on.
+        async Task<(decimal Receivable, decimal Sales, decimal Vat, List<DateOnly> Dates, int Entries)> Ledger()
+        {
+            await using var db = _fixture.CreateContext(change);
+            var rows = await (
+                from l in db.GlLines
+                join a in db.GlAccounts on l.AccountId equals a.Id
+                join e in db.GlEntries on l.GlEntryId equals e.Id
+                where a.CompanyId == companyId
+                select new { a.Code, Net = l.Debit - l.Credit, e.Date, e.Id }).ToListAsync();
+            decimal Of(string code) => rows.Where(r => r.Code == code).Sum(r => r.Net);
+            return (Of(GlAccountCodes.AccountsReceivable), Of(GlAccountCodes.Sales), Of(GlAccountCodes.OutputVat),
+                [.. rows.Select(r => r.Date).Distinct()], rows.Select(r => r.Id).Distinct().Count());
+        }
+
+        await Edit(3m);
+        var up = await Ledger();
+        (up.Receivable, up.Sales, up.Vat, up.Entries).Should().Be((354m, -300m, -54m, 2));
+
+        // Down again, and into another month: the whole sale moves, not just the difference.
+        await Edit(1m, new DateOnly(2026, 8, 3));
+        var down = await Ledger();
+        (down.Receivable, down.Sales, down.Vat, down.Entries).Should().Be((118m, -100m, -18m, 3));
+        down.Dates.Should().Equal(new DateOnly(2026, 8, 3));
+
+        // Nothing about the money changed, so nothing is posted.
+        await Edit(1m);
+        (await Ledger()).Entries.Should().Be(3);
+
+        await using (var db = _fixture.CreateContext(change))
+        {
+            var rowVersion = (await db.Invoices.AsNoTracking().FirstAsync(i => i.Id == created.Id)).RowVersion;
+            await new InvoiceDeleter(db, LegacyContext(), AdopterFor(db, change), new GeneralLedger(db), Clock)
+                .DeleteAsync(created.Id, rowVersion);
+        }
+
+        var gone = await Ledger();
+        (gone.Receivable, gone.Sales, gone.Vat, gone.Entries).Should().Be((0m, 0m, 0m, 4)); // reversed, not erased
+    }
+
     private async Task<InvoiceCreated> CreateInvoice(FakeChangeContext change, long companyId, long customerId, long itemId)
     {
         await using var db = _fixture.CreateContext(change);
@@ -332,6 +389,7 @@ public sealed class InvoiceEditTests
         new TaxEngine(),
         new DocumentVersionWriter(db, change, Clock),
         AdopterFor(db, change),
+        new GeneralLedger(db),
         new BusinessRuleReader(db),
         change,
         Clock);

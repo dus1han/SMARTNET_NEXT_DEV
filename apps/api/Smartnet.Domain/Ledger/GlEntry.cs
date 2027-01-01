@@ -8,7 +8,8 @@ namespace Smartnet.Domain.Ledger;
 /// </summary>
 /// <remarks>
 /// Append-only, like the receivables and payables sub-ledgers: an entry is never edited or deleted, and a
-/// mistake is corrected by a compensating entry. <see cref="SourceType"/>/<see cref="SourceId"/> tie it to the
+/// mistake is corrected by a compensating entry. (The one exception: an invoice whose date is corrected takes
+/// its entries to the new date with it, as its receivable entries do.) <see cref="SourceType"/>/<see cref="SourceId"/> tie it to the
 /// event it posts (an invoice, a receipt, an expense…), which makes posting idempotent — one event, one entry.
 /// </remarks>
 public class GlEntry : IAuditable

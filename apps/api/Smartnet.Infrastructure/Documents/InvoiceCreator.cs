@@ -166,16 +166,10 @@ public sealed class InvoiceCreator : IInvoiceCreator
             .WriteAsync(DocumentTypes.Invoice, invoice.Id, request.CompanyId, Snapshot(invoice, calc, customer, company), reason: null, cancellationToken)
             .ConfigureAwait(false);
 
-        // The general-ledger entry for the sale: Dr Cash/Receivable, Cr Sales + Output VAT. A cash invoice
-        // is settled at issue, so its debit lands on Cash; a credit invoice's on Accounts Receivable (a later
-        // receipt then moves it from AR to Cash/Bank). Zero VAT lines are dropped by the posting engine.
+        // The general-ledger entry for the sale.
         await _gl.PostAsync(new GlPosting(
             request.CompanyId, invoice.Date, GlSources.Invoice, invoice.Id, $"Invoice {number}",
-            [
-                invoice.Type == InvoiceType.Cash ? GlChart.Cash(invoice.Total, 0m) : GlChart.Receivable(invoice.Total, 0m),
-                GlChart.Sales(0m, invoice.NetTotal),
-                GlChart.OutputVat(0m, invoice.TaxAmount),
-            ]), cancellationToken).ConfigureAwait(false);
+            InvoicePostings.Lines(invoice)), cancellationToken).ConfigureAwait(false);
 
         // Outstanding = what the ledger now holds for this invoice: the full amount on credit, zero on
         // cash (the cash-at-issue payment settles it).

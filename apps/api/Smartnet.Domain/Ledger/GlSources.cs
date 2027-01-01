@@ -8,7 +8,14 @@ namespace Smartnet.Domain.Ledger;
 public static class GlSources
 {
     public const string Invoice = "Invoice";
+
+    /// <summary>What an edit changed about an invoice's posting. Keyed on the document version the edit
+    /// wrote, because one invoice may be edited many times and each edit posts its own entry.</summary>
+    public const string InvoiceEdit = "InvoiceEdit";
+
+    public const string InvoiceVoid = "InvoiceVoid";
     public const string CreditNote = "CreditNote";
+    public const string CreditNoteVoid = "CreditNoteVoid";
     public const string CustomerReceipt = "CustomerReceipt";
     public const string CustomerReceiptVoid = "CustomerReceiptVoid";
     public const string ReceivableSuspension = "ReceivableSuspension";

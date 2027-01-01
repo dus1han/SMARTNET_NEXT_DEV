@@ -856,12 +856,18 @@ public sealed class ReportsController : ControllerBase
         ReportPeriod period,
         CancellationToken cancellationToken)
     {
+        // An edit or a void is part of the invoice it corrects. Left out, this bridge would still start from
+        // the original figures and no longer reach the Revenue above it.
+        string[] invoiceSources = [GlSources.Invoice, GlSources.InvoiceEdit, GlSources.InvoiceVoid];
+        string[] creditNoteSources = [GlSources.CreditNote, GlSources.CreditNoteVoid];
+        string[] sources = [.. invoiceSources, .. creditNoteSources];
+
         var parts = await (
             from l in _db.GlLines
             join a in _db.GlAccounts on l.AccountId equals a.Id
             join e in _db.GlEntries on l.GlEntryId equals e.Id
             where scope.Contains(a.CompanyId)
-                && (e.SourceType == GlSources.Invoice || e.SourceType == GlSources.CreditNote)
+                && sources.Contains(e.SourceType)
                 && (a.Code == GlAccountCodes.Sales || a.Code == GlAccountCodes.OutputVat)
                 && (period.From == null || e.Date >= period.From)
                 && (period.To == null || e.Date <= period.To)
@@ -876,12 +882,12 @@ public sealed class ReportsController : ControllerBase
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        decimal Net(string source, string code) =>
-            parts.Where(p => p.SourceType == source && p.Code == code).Sum(p => p.Credit - p.Debit);
+        decimal Net(string[] from, string code) =>
+            parts.Where(p => from.Contains(p.SourceType) && p.Code == code).Sum(p => p.Credit - p.Debit);
 
-        var invoiceNet = Net(GlSources.Invoice, GlAccountCodes.Sales);       // Sales credited on invoices
-        var invoiceVat = Net(GlSources.Invoice, GlAccountCodes.OutputVat);   // Output VAT credited on invoices
-        var creditNoteNet = -Net(GlSources.CreditNote, GlAccountCodes.Sales); // Sales debited on credit notes (returns)
+        var invoiceNet = Net(invoiceSources, GlAccountCodes.Sales);       // Sales credited on invoices
+        var invoiceVat = Net(invoiceSources, GlAccountCodes.OutputVat);   // Output VAT credited on invoices
+        var creditNoteNet = -Net(creditNoteSources, GlAccountCodes.Sales); // Sales debited on credit notes (returns)
 
         return new ProfitLossReconciliation(
             GrossInvoicedSales: invoiceNet + invoiceVat,

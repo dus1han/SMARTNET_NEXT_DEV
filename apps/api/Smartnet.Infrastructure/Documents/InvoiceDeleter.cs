@@ -14,17 +14,20 @@ public sealed class InvoiceDeleter : IInvoiceDeleter
     private readonly SmartnetDbContext _db;
     private readonly SmartnetLegacyDbContext _legacy;
     private readonly ILegacyInvoiceAdopter _adopter;
+    private readonly IGeneralLedger _gl;
     private readonly TimeProvider _time;
 
     public InvoiceDeleter(
         SmartnetDbContext db,
         SmartnetLegacyDbContext legacy,
         ILegacyInvoiceAdopter adopter,
+        IGeneralLedger gl,
         TimeProvider time)
     {
         _db = db;
         _legacy = legacy;
         _adopter = adopter;
+        _gl = gl;
         _time = time;
     }
 
@@ -104,6 +107,23 @@ public sealed class InvoiceDeleter : IInvoiceDeleter
         invoice.DeletedAt = now;
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false); // reversals + soft delete + audit + concurrency
+
+        // Take the sale back out of the general ledger, on the invoice's own date: every other report drops a
+        // voided invoice from the period it was in, and the P&L has to agree with them.
+        var posted = await InvoicePostings.EntriesOf(_db, invoice.Id)
+            .Select(e => e.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (invoice.CompanyId is { } companyId)
+        {
+            await _gl.PostDifferenceAsync(
+                new GlPosting(
+                    companyId, invoice.Date, GlSources.InvoiceVoid, invoice.Id,
+                    $"Invoice {invoice.Number} voided", []),
+                posted,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
